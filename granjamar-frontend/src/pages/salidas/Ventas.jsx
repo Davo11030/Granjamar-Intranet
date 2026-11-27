@@ -8,7 +8,7 @@ import Cargando from '../../components/Cargando'
 import Modal from '../../components/Modal'
 import IconoMas from '../../components/IconoMas'
 import usePaginacion from '../../hooks/usePaginacion'
-import { getVentas, getVenta, cambiarEstadoVenta, eliminarVenta } from '../../api/ventas'
+import { getVentas, getVenta, getNotaVenta, cambiarEstadoVenta, eliminarVenta } from '../../api/ventas'
 import { formatearFecha, formatearHora, formatearFechaHora } from '../../utils/fecha'
 import { imprimirTicketVenta, imprimirReporteVentas } from '../../utils/impresionVentas'
 import { useAuth } from '../../context/AuthContext'
@@ -103,6 +103,21 @@ export default function Ventas() {
       toast.error(e.response?.data?.mensaje || e.message || 'No se pudo imprimir el ticket'),
     )
 
+  // Nota de venta formal (PDF tamaño carta). El generador (con jspdf) se carga solo al pedir la nota, no con la lista.
+  const [generandoNota, setGenerandoNota] = useState(null)
+  const descargarNota = async (id) => {
+    setGenerandoNota(id)
+    try {
+      const [{ data }, { descargarNotaVentaPdf }] = await Promise.all([getNotaVenta(id), import('../../utils/notaVentaPdf')])
+      const nombre = await descargarNotaVentaPdf(data)
+      toast.exito(`Se descargó ${nombre}`)
+    } catch (e) {
+      toast.error(e.response?.data?.mensaje || 'No se pudo generar la nota de venta')
+    } finally {
+      setGenerandoNota(null)
+    }
+  }
+
   const generarReporte = async () => {
     if (!rango.desde || !rango.hasta) return toast.advertencia('Elige la fecha de inicio y la de fin')
     if (rango.desde > rango.hasta) return toast.advertencia('La fecha de inicio no puede ser posterior a la de fin')
@@ -193,7 +208,7 @@ export default function Ventas() {
               <table className="gm-tabla">
                 <thead>
                   <tr>
-                    <th aria-hidden="true" />
+                    <th aria-hidden="true" className="w-16" />
                     <th>Fecha</th>
                     <th>Hora</th>
                     <th>Nombre cliente</th>
@@ -220,6 +235,23 @@ export default function Ventas() {
                               stroke="currentColor"
                               strokeWidth="1.6"
                               strokeLinejoin="round"
+                            />
+                          </svg>
+                        </button>
+                        <button
+                          onClick={() => descargarNota(v.id)}
+                          disabled={generandoNota === v.id}
+                          className="ml-2 text-gray-400 hover:text-teal disabled:opacity-40"
+                          aria-label="Descargar nota de venta (PDF)"
+                          title="Nota de venta (PDF carta)"
+                        >
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path
+                              d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
                             />
                           </svg>
                         </button>
@@ -390,9 +422,14 @@ export default function Ventas() {
                   </button>
                 )}
               </div>
-              <button className="gm-btn-cancelar" onClick={() => setDetalle(null)}>
-                Cerrar
-              </button>
+              <div className="flex gap-2">
+                <button className="gm-pill" onClick={() => descargarNota(detalle.id)} disabled={generandoNota === detalle.id}>
+                  {generandoNota === detalle.id ? 'Generando…' : 'Nota de venta (PDF)'}
+                </button>
+                <button className="gm-btn-cancelar" onClick={() => setDetalle(null)}>
+                  Cerrar
+                </button>
+              </div>
             </div>
           </>
         )}

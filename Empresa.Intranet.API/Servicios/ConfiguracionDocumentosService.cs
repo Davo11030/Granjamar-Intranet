@@ -16,6 +16,7 @@ public class ConfiguracionDocumentosService
     public const string Ciego = "Ciego";
     public const string Rt = "RT";
     public const string Carta = "Carta";
+    public const string NotaVenta = "NotaVenta";
 
     public static readonly DefinicionDocumento[] Definiciones =
     {
@@ -50,6 +51,18 @@ public class ConfiguracionDocumentosService
             new CampoDocumento("Objetivo", "Párrafo del objetivo", "Explica para qué se hace el escrito.", "Dicho escrito se realiza con el objetivo de poder transitar de forma segura en las carreteras y espacio públicos, en condiciones de equidad, igualdad y accesibilidad para todos."),
             new CampoDocumento("Cierre", "Despedida", "Renglón de cierre, antes de la firma.", "Agradeciendo las atenciones de antemano quedo de Ud."),
             new CampoDocumento("Firma", "Quien firma", "Nombre que va al final. Vacío = la compañía de transporte del embarque."),
+        }),
+        new(NotaVenta, "Nota de venta", "Nota de venta tamaño carta (PDF) que se descarga desde Ventas. El cliente, los productos y los importes salen de la venta; aquí van los datos de la empresa y los textos fijos.", new[]
+        {
+            new CampoDocumento("RazonSocial", "Nombre o razón social", "Va en grande en el encabezado.", "GRANJAMAR S. de R.L. de C.V."),
+            new CampoDocumento("Sucursal", "Sucursal", "Va debajo del nombre. Vacío = sin sucursal.", "SUCURSAL ENSENADA"),
+            new CampoDocumento("Rfc", "RFC de la empresa", "Vacío = no se imprime."),
+            new CampoDocumento("Domicilio", "Domicilio de la empresa", "Calle, número, colonia, ciudad y C.P., en un renglón. Vacío = no se imprime."),
+            new CampoDocumento("Telefono", "Teléfono", "Vacío = no se imprime."),
+            new CampoDocumento("Correo", "Correo electrónico", "Vacío = no se imprime."),
+            new CampoDocumento("Condiciones", "Condiciones de venta", "Texto que va abajo de los totales. Vacío = sin condiciones.", "La mercancía viaja por cuenta y riesgo del comprador. Revise su producto al recibirlo: no se aceptan reclamaciones después de firmada esta nota."),
+            new CampoDocumento("Recibe", "Leyenda de quien recibe", "Va sobre la firma del cliente.", "Recibí la mercancía descrita en esta nota a mi entera satisfacción."),
+            new CampoDocumento("Pie", "Pie de página", "Renglón pequeño al final de cada hoja.", "Este documento no es un comprobante fiscal."),
         }),
         new(PedidoMercancia, "Pedido de mercancía (consignación)", "Imagen del pedido que se manda a la empresa en consignación.", new[]
         {

@@ -14,9 +14,10 @@ const PESTANAS = {
   RT: 'RT',
   Carta: 'Carta responsiva',
   PedidoMercancia: 'Pedido de mercancía',
+  NotaVenta: 'Nota de venta',
 }
 // Los campos de texto largo (párrafos y notas) se editan en un cuadro de varias líneas.
-const esLargo = (c) => ['Observaciones', 'Nota'].includes(c.clave) || (c.predeterminado || '').length > 70
+const esLargo = (c) => ['Observaciones', 'Nota', 'Condiciones', 'Domicilio'].includes(c.clave) || (c.predeterminado || '').length > 70
 
 // Admin → Documentos: los datos que son fijos en los documentos que genera el sistema (títulos, nombres de quienes
 // firman, textos de la carta…) y que se pueden actualizar sin tocar el código. Una pestaña por documento; cada cambio
