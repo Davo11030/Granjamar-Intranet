@@ -114,10 +114,31 @@ public class VentasController : ControllerBase
 
         if (v == null) return NotFound();
 
-        // Cada renglón con su producto, descripción y lote (no solo el id de la existencia), para poder ver qué se vendió.
-        var detallesOrdenados = v.HistorialMovimiento!.DetallesMovimiento.OrderBy(d => d.Id).ToList();
+        var lineas = await LineasVenta(v);
+
+        return Ok(new
+        {
+            v.Id,
+            v.IdCliente,
+            Cliente = v.Cliente?.Nombre ?? v.NombreCliente ?? "Público en general",
+            FormaPago = v.FormaPago?.Nombre,
+            LugarEntrega = v.LugarEntrega?.Nombre,
+            EstadoRecoleccion = v.EstadoRecoleccion?.Descripcion,
+            v.HistorialMovimiento!.FechaRegistro,
+            Usuario = v.HistorialMovimiento.Usuario.Nombre,
+            v.Total,
+            v.Descuento,
+            v.EfectivoRecibido,
+            v.Estado,
+            Detalles = lineas
+        });
+    }
+
+    // Cada renglón con su producto, descripción y lote (no solo el id de la existencia), para poder ver qué se vendió.
+    private async Task<List<object>> LineasVenta(Venta v)
+    {
         var lineas = new List<object>();
-        foreach (var d in detallesOrdenados)
+        foreach (var d in v.HistorialMovimiento!.DetallesMovimiento.OrderBy(d => d.Id))
         {
             var l = await AuditoriaDetalles.LineaAsync(_context, d);
             lineas.Add(new
@@ -137,22 +158,54 @@ public class VentasController : ControllerBase
                 Importe = d.PrecioKilo != null ? Math.Round(d.Kilos * d.PrecioKilo.Value, 2) : (decimal?)null
             });
         }
+        return lineas;
+    }
+
+    // GET api/ventas/5/nota-documento — lo que lleva la Nota de venta (PDF tamaño carta): la venta con sus renglones, los
+    // datos del cliente (RFC, domicilio y teléfono, si tiene ficha) y los datos de la empresa que se capturan en
+    // Admin → Documentos.
+    [RequierePermiso("ventas","ver")]
+    [HttpGet("{id}/nota-documento")]
+    public async Task<IActionResult> GetNotaDocumento(uint id, [FromServices] ConfiguracionDocumentosService documentos)
+    {
+        var v = await _context.Ventas
+            .Include(v => v.Cliente)
+            .Include(v => v.FormaPago)
+            .Include(v => v.LugarEntrega)
+            .Include(v => v.HistorialMovimiento).ThenInclude(h => h!.Usuario)
+            .Include(v => v.HistorialMovimiento!.DetallesMovimiento)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
+        if (v == null) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
+
+        static string? Texto(string? t) => string.IsNullOrWhiteSpace(t) ? null : t.Trim();
+        var c = v.Cliente;
+        var ciudad = c == null ? null : Texto(string.Join(", ", new[] { Texto(c.Municipio), Texto(c.Estado) }.Where(x => x != null)));
+        var domicilio = c == null ? null : Texto(string.Join(", ", new[]
+        {
+            Texto(c.Calle), Texto(c.Colonia) is { } col ? $"Col. {col}" : null, ciudad,
+            Texto(c.CodigoPostal) is { } cp ? $"C.P. {cp}" : null
+        }.Where(x => x != null)));
 
         return Ok(new
         {
             v.Id,
-            v.IdCliente,
-            Cliente = v.Cliente?.Nombre ?? v.NombreCliente ?? "Público en general",
-            FormaPago = v.FormaPago?.Nombre,
-            LugarEntrega = v.LugarEntrega?.Nombre,
-            EstadoRecoleccion = v.EstadoRecoleccion?.Descripcion,
             v.HistorialMovimiento!.FechaRegistro,
             Usuario = v.HistorialMovimiento.Usuario.Nombre,
+            Cliente = new
+            {
+                Nombre = c?.Nombre ?? v.NombreCliente ?? "Público en general",
+                Rfc = Texto(c?.Rfc),
+                Telefono = Texto(c?.Telefono),
+                Domicilio = domicilio
+            },
+            FormaPago = v.FormaPago?.Nombre,
+            LugarEntrega = v.LugarEntrega?.Nombre,
             v.Total,
             v.Descuento,
             v.EfectivoRecibido,
-            v.Estado,
-            Detalles = lineas
+            Detalles = await LineasVenta(v),
+            Configuracion = await documentos.ObtenerAsync(ConfiguracionDocumentosService.NotaVenta)
         });
     }
 

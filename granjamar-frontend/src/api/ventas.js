@@ -2,6 +2,7 @@ import api from './config'
 
 export const getVentas = (params) => api.get('/Ventas', { params })
 export const getVenta = (id) => api.get(`/Ventas/${id}`)
+export const getNotaVenta = (id) => api.get(`/Ventas/${id}/nota-documento`)
 export const crearVenta = (datos) => api.post('/Ventas', datos)
 export const actualizarVenta = (id, datos) => api.put(`/Ventas/${id}`, datos)
 export const cambiarEstadoVenta = (id, datos) => api.put(`/Ventas/${id}/estado`, datos)
