@@ -390,3 +390,9 @@ export async function descargarNotaVentaPdf(datos) {
   doc.save(nombre)
   return nombre
 }
+
+// Arma la nota y la devuelve en base64 (sin el prefijo "data:"), para mandarla por correo desde la API.
+export async function notaVentaPdfBase64(datos) {
+  const doc = await crearNotaVentaPdf(datos)
+  return doc.output('datauristring').split(',')[1]
+}

@@ -4,6 +4,7 @@ import Layout from '../Layout'
 import PageHeader from '../PageHeader'
 import AgregarBoton from '../AgregarBoton'
 import Modal from '../Modal'
+import ModalCliente from '../ModalCliente'
 import BadgeStock from '../BadgeStock'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
@@ -20,6 +21,7 @@ import {
   getEstadosRecoleccion,
   crearEstadoRecoleccion,
   idCatalogo,
+  enviarNotaPorCorreo,
 } from '../../api/ventas'
 import { seleccionarUbicaciones, cajasAbiertas } from '../../utils/stock'
 import { idsEmpresaPermitidos, filtrarPorEmpresasPermitidas } from '../../utils/ubicaciones'
@@ -94,6 +96,9 @@ export default function VentaForm({ modo, ventaEditar = null }) {
   const [cliente, setCliente] = useState('')
   const [idCliente, setIdCliente] = useState(null)
   const [sugerencias, setSugerencias] = useState([])
+  // Alta / edición de clientes desde la venta: null = cerrado, 'nuevo' o el cliente que se edita.
+  const [modalCliente, setModalCliente] = useState(null)
+  const [enviandoNota, setEnviandoNota] = useState(false)
 
   // Descuento (%) al final de la cuenta (ventas de mostrador): ya no se descuenta renglón por renglón.
   const [descuento, setDescuento] = useState('')
@@ -263,6 +268,17 @@ export default function VentaForm({ modo, ventaEditar = null }) {
   const puedeCerrar = !!tipoPago && (tipoPago !== 'Efectivo' || Number(efectivoRecibido || 0) >= total)
   const piezasCambio = useMemo(() => desgloseCambio(Math.max(0, cambio)), [cambio])
 
+  // Cliente elegido de la lista (con su correo, al que se manda la nota de venta al cerrar).
+  const clienteSel = esMayoreo && idCliente ? clientes.find((c) => c.id === idCliente) : null
+
+  const clienteGuardado = (c) => {
+    setClientes((lista) => [...lista.filter((x) => x.id !== c.id), c])
+    setCliente(c.nombre)
+    setIdCliente(c.id)
+    setSugerencias([])
+    setModalCliente(null)
+  }
+
   const buscarCliente = (texto) => {
     setCliente(texto)
     setIdCliente(null)
@@ -349,10 +365,26 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         estado,
         detalles,
       }
+      let idNueva = null
       if (editando) await actualizarVenta(ventaEditar.id, datosVenta)
-      else await crearVenta(datosVenta)
+      else idNueva = (await crearVenta(datosVenta)).data?.id
 
-      toast.exito(editando ? `Venta #${ventaEditar.id} corregida` : 'Venta registrada correctamente')
+      // Venta nueva de un cliente con correo: se le manda la nota de venta. Si el correo falla, la venta ya quedó
+      // guardada; solo se avisa (se puede reenviar desde el detalle en Ventas).
+      const correo = !editando && idNueva && clienteSel?.correo
+      if (correo) {
+        setEnviandoNota(true)
+        try {
+          const para = await enviarNotaPorCorreo(idNueva)
+          toast.exito(`Venta registrada. Nota enviada a ${para}`)
+        } catch (e) {
+          toast.advertencia(
+            `Venta registrada, pero no se envió la nota por correo. ${e.response?.data?.mensaje || ''} Puedes reenviarla desde Ventas.`,
+          )
+        }
+      } else {
+        toast.exito(editando ? `Venta #${ventaEditar.id} corregida` : 'Venta registrada correctamente')
+      }
       navigate('/salidas/ventas')
     } catch (e) {
       const msg = e.response?.data?.mensaje || 'No se pudo guardar la venta'
@@ -380,13 +412,35 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
           <div className="relative flex items-center gap-3">
             <span className="text-teal font-semibold text-lg">Nombre cliente:</span>
-            <input
-              className="gm-input-amarillo w-56"
-              placeholder={esMayoreo ? 'Escribe aqui' : 'Público en general'}
-              value={cliente}
-              onChange={(e) => (esMayoreo ? buscarCliente(e.target.value) : setCliente(e.target.value))}
-            />
+            <div className="relative">
+              <input
+                className="gm-input-amarillo w-56"
+                placeholder={esMayoreo ? 'Escribe aqui' : 'Público en general'}
+                value={cliente}
+                onChange={(e) => (esMayoreo ? buscarCliente(e.target.value) : setCliente(e.target.value))}
+              />
+              {/* Correo al que se manda la nota, para confirmarlo de palabra con el cliente. */}
+              {clienteSel && (
+                <p className="absolute left-1 top-full mt-0.5 whitespace-nowrap text-xs text-gray-400">
+                  {clienteSel.correo
+                    ? `${editando ? 'Correo' : 'Se enviará a'}: ${clienteSel.correo}`
+                    : 'Sin correo: no se enviará la nota'}
+                </p>
+              )}
+            </div>
             {esMayoreo && idCliente && <span className="text-green-600 font-bold">✓</span>}
+            {esMayoreo && (
+              <span className="flex items-center gap-2 text-xs">
+                <button type="button" className="font-semibold text-marca hover:underline" onClick={() => setModalCliente('nuevo')}>
+                  + Nuevo
+                </button>
+                {clienteSel && (
+                  <button type="button" className="font-semibold text-marca hover:underline" onClick={() => setModalCliente(clienteSel)}>
+                    Editar
+                  </button>
+                )}
+              </span>
+            )}
             {sugerencias.length > 0 && (
               <div className="absolute top-full left-32 z-20 mt-1 w-72 max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
                 {sugerencias.map((c) => (
@@ -846,10 +900,17 @@ export default function VentaForm({ modo, ventaEditar = null }) {
             disabled={guardando || !puedeCerrar}
             className="flex-1 rounded-full bg-purple-400 py-2.5 font-bold text-white transition hover:bg-purple-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {guardando ? 'Guardando…' : editando ? 'Guardar corrección' : 'Cerrar venta'}
+            {enviandoNota ? 'Enviando nota…' : guardando ? 'Guardando…' : editando ? 'Guardar corrección' : 'Cerrar venta'}
           </button>
         </div>
       </Modal>
+
+      <ModalCliente
+        abierto={!!modalCliente}
+        cliente={modalCliente === 'nuevo' ? null : modalCliente}
+        onCerrar={() => setModalCliente(null)}
+        onGuardado={clienteGuardado}
+      />
     </Layout>
   )
 }

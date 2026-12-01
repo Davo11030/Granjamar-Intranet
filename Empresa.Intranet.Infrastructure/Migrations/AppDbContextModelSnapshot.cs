@@ -190,6 +190,10 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<string>("Colonia")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Correo")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
                     b.Property<string>("Estado")
                         .HasColumnType("nvarchar(max)");
 

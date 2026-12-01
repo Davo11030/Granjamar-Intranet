@@ -1,4 +1,5 @@
 using Empresa.Intranet.API.Filtros;
+using Empresa.Intranet.API.Servicios;
 using Empresa.Intranet.API.Extensiones;
 using Empresa.Intranet.Application.DTOs;
 using Empresa.Intranet.Domain.Entities;
@@ -31,7 +32,7 @@ public class ClientesController : ControllerBase
     public async Task<IActionResult> GetTodos() =>
         Ok(await _context.Clientes
             .Where(c => c.Activo)
-            .Select(c => new { c.Id, c.Nombre, c.Telefono, c.Rfc, c.Calle, c.Colonia, c.Municipio, c.Estado, c.CodigoPostal })
+            .Select(c => new { c.Id, c.Nombre, c.Telefono, c.Rfc, c.Correo, c.Calle, c.Colonia, c.Municipio, c.Estado, c.CodigoPostal })
             .ToListAsync());
 
     [RequierePermiso("clientes","ver","ventas/crear","ventas/editar")]
@@ -41,10 +42,11 @@ public class ClientesController : ControllerBase
         var item = await _context.Clientes
             .FirstOrDefaultAsync(c => c.Id == id && c.Activo);
         if (item == null) return NotFound();
-        return Ok(new { item.Id, item.Nombre, item.Telefono, item.Rfc, item.Calle, item.Colonia, item.Municipio, item.Estado, item.CodigoPostal });
+        return Ok(new { item.Id, item.Nombre, item.Telefono, item.Rfc, item.Correo, item.Calle, item.Colonia, item.Municipio, item.Estado, item.CodigoPostal });
     }
 
-    // Todo es obligatorio salvo el teléfono: nombre, RFC y la dirección completa.
+    // Todo es obligatorio salvo el teléfono y el correo: nombre, RFC y la dirección completa. El correo, si se pone,
+    // tiene que ser válido porque ahí se manda la nota de venta.
     private static string? ValidarCliente(CrearClienteDto dto)
     {
         if (string.IsNullOrWhiteSpace(dto.Nombre)) return "El nombre del cliente es obligatorio";
@@ -58,15 +60,28 @@ public class ClientesController : ControllerBase
         if (string.IsNullOrWhiteSpace(dto.Estado)) return "Indica el estado";
         if (!System.Text.RegularExpressions.Regex.IsMatch((dto.CodigoPostal ?? "").Trim(), "^[0-9]{5}$"))
             return "El código postal debe tener 5 dígitos";
+        var correo = (dto.Correo ?? "").Trim();
+        if (correo.Length > 0 && (correo.Length > 254 || !CorreoService.EsCorreoValido(correo)))
+            return "El correo no es válido (ejemplo: nombre@empresa.com)";
         return null;
     }
 
     private static string? Limpio(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
+    // El cajero da de alta y corrige clientes desde la pantalla de ventas, así que con permiso de crear o editar
+    // ventas también basta (dar de baja sigue siendo solo con el permiso de clientes).
+    private async Task<bool> PuedeAsync(string accion)
+    {
+        var id = this.IdUsuarioActual();
+        return await _permisoService.TienePermisoAsync(id, "clientes", accion)
+            || await _permisoService.TienePermisoAsync(id, "ventas", "crear")
+            || await _permisoService.TienePermisoAsync(id, "ventas", "editar");
+    }
+
     [HttpPost]
     public async Task<IActionResult> Crear([FromBody] CrearClienteDto dto)
     {
-        if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "clientes", "crear"))
+        if (!await PuedeAsync("crear"))
             return this.SinPermiso();
         var error = ValidarCliente(dto);
         if (error != null) return BadRequest(new { mensaje = error });
@@ -76,6 +91,7 @@ public class ClientesController : ControllerBase
             Nombre = dto.Nombre!.Trim(),
             Telefono = Limpio(dto.Telefono),
             Rfc = dto.Rfc!.Trim().ToUpperInvariant(),
+            Correo = Limpio(dto.Correo)?.ToLowerInvariant(),
             Calle = Limpio(dto.Calle),
             Colonia = Limpio(dto.Colonia),
             Municipio = Limpio(dto.Municipio),
@@ -91,6 +107,7 @@ public class ClientesController : ControllerBase
             item.Nombre,
             item.Telefono,
             item.Rfc,
+            item.Correo,
             item.Calle,
             item.Colonia,
             item.Municipio,
@@ -99,13 +116,13 @@ public class ClientesController : ControllerBase
         }, this.IdUsuarioActual());
 
         return CreatedAtAction(nameof(GetPorId), new { id = item.Id },
-            new { item.Id, item.Nombre, item.Telefono, item.Rfc, item.Calle, item.Colonia, item.Municipio, item.Estado, item.CodigoPostal });
+            new { item.Id, item.Nombre, item.Telefono, item.Rfc, item.Correo, item.Calle, item.Colonia, item.Municipio, item.Estado, item.CodigoPostal });
     }
 
     [HttpPut("{id}")]
     public async Task<IActionResult> Actualizar(uint id, [FromBody] CrearClienteDto dto)
     {
-        if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "clientes", "editar"))
+        if (!await PuedeAsync("editar"))
             return this.SinPermiso();
         var error = ValidarCliente(dto);
         if (error != null) return BadRequest(new { mensaje = error });
@@ -119,6 +136,7 @@ public class ClientesController : ControllerBase
             item.Nombre,
             item.Telefono,
             item.Rfc,
+            item.Correo,
             item.Calle,
             item.Colonia,
             item.Municipio,
@@ -129,6 +147,7 @@ public class ClientesController : ControllerBase
         item.Nombre = dto.Nombre!.Trim();
         item.Telefono = Limpio(dto.Telefono);
         item.Rfc = dto.Rfc!.Trim().ToUpperInvariant();
+        item.Correo = Limpio(dto.Correo)?.ToLowerInvariant();
         item.Calle = Limpio(dto.Calle);
         item.Colonia = Limpio(dto.Colonia);
         item.Municipio = Limpio(dto.Municipio);
@@ -141,6 +160,7 @@ public class ClientesController : ControllerBase
             item.Nombre,
             item.Telefono,
             item.Rfc,
+            item.Correo,
             item.Calle,
             item.Colonia,
             item.Municipio,

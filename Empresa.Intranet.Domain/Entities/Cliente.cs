@@ -5,6 +5,8 @@ public class Cliente
     public string? Nombre { get; set; }
     public string? Telefono { get; set; }
     public string? Rfc { get; set; }
+    // Correo al que se le manda la nota de venta al cerrar una venta (opcional).
+    public string? Correo { get; set; }
     // Dirección completa del cliente.
     public string? Calle { get; set; }      // calle y número (exterior/interior)
     public string? Colonia { get; set; }

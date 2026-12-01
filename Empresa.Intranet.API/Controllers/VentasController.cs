@@ -121,6 +121,7 @@ public class VentasController : ControllerBase
             v.Id,
             v.IdCliente,
             Cliente = v.Cliente?.Nombre ?? v.NombreCliente ?? "Público en general",
+            CorreoCliente = v.Cliente?.Correo,
             FormaPago = v.FormaPago?.Nombre,
             LugarEntrega = v.LugarEntrega?.Nombre,
             EstadoRecoleccion = v.EstadoRecoleccion?.Descripcion,
@@ -207,6 +208,72 @@ public class VentasController : ControllerBase
             Detalles = await LineasVenta(v),
             Configuracion = await documentos.ObtenerAsync(ConfiguracionDocumentosService.NotaVenta)
         });
+    }
+
+    public class EnviarNotaDto
+    {
+        // La misma nota de venta PDF que se descarga en Ventas, generada por la pantalla, en base64.
+        public string? PdfBase64 { get; set; }
+    }
+
+    // POST api/ventas/5/enviar-nota — manda la nota de venta (PDF) al correo del cliente de la venta. El destinatario
+    // siempre sale de la ficha del cliente (no de la petición). Si el envío falla, la venta no se toca.
+    // "ver" también lo tiene quien puede crear o editar ventas (el cajero que la cierra).
+    [RequierePermiso("ventas","ver")]
+    [HttpPost("{id}/enviar-nota")]
+    [RequestSizeLimit(16_000_000)]
+    public async Task<IActionResult> EnviarNota(uint id, [FromBody] EnviarNotaDto dto,
+        [FromServices] CorreoService correo, [FromServices] ConfiguracionDocumentosService documentos)
+    {
+        var v = await _context.Ventas
+            .Include(v => v.Cliente)
+            .Include(v => v.HistorialMovimiento)
+            .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
+        if (v == null) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
+        var para = v.Cliente?.Correo?.Trim();
+        if (string.IsNullOrEmpty(para))
+            return BadRequest(new { mensaje = "El cliente de esta venta no tiene correo registrado" });
+        if (!correo.Configurado)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                mensaje = "El envío de correos no está configurado. Captura la cuenta en la sección \"Correo\" de appsettings.json de la API."
+            });
+
+        byte[] pdf;
+        try { pdf = Convert.FromBase64String(dto.PdfBase64 ?? ""); }
+        catch (FormatException) { return BadRequest(new { mensaje = "La nota de venta no llegó completa" }); }
+        if (pdf.Length < 5 || pdf.Length > 10_000_000 || System.Text.Encoding.ASCII.GetString(pdf, 0, 5) != "%PDF-")
+            return BadRequest(new { mensaje = "La nota de venta no llegó completa" });
+
+        var empresa = (await documentos.ObtenerAsync(ConfiguracionDocumentosService.NotaVenta))
+            .GetValueOrDefault("RazonSocial");
+        if (string.IsNullOrWhiteSpace(empresa)) empresa = "Granjamar";
+        var folio = v.Id.ToString().PadLeft(6, '0');
+        var fecha = TimeZoneInfo.ConvertTimeFromUtc(
+            DateTime.SpecifyKind(v.HistorialMovimiento!.FechaRegistro, DateTimeKind.Utc), ZonaHoraria.Zona);
+        var mx = System.Globalization.CultureInfo.GetCultureInfo("es-MX");
+        static string H(string? t) => System.Net.WebUtility.HtmlEncode(t ?? "");
+        var cuerpo = $@"<div style=""font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222"">
+<p>Estimado(a) {H(v.Cliente!.Nombre)}:</p>
+<p>Le enviamos adjunta su <b>nota de venta {folio}</b> del {fecha.ToString("d 'de' MMMM 'de' yyyy", mx)} por un total de <b>{v.Total.ToString("C2", mx)}</b>.</p>
+<p>Gracias por su compra.</p>
+<p style=""color:#555"">{H(empresa)}</p>
+</div>";
+
+        try
+        {
+            await correo.EnviarAsync(para, $"Nota de venta {folio} - {empresa}", cuerpo,
+                new[] { new CorreoService.Adjunto($"Nota de venta {folio}.pdf", pdf, "application/pdf") },
+                HttpContext.RequestAborted);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { mensaje = $"No se pudo enviar el correo: {ex.Message}" });
+        }
+
+        await _auditoria.RegistrarAsync("ventas", id.ToString(), "ENVIAR_NOTA", null,
+            new { Para = para, Folio = folio }, this.IdUsuarioActual());
+        return Ok(new { para });
     }
 
     // Una venta nunca puede llevar kilos <= 0 (un renglón negativo SUMARÍA inventario), ni total

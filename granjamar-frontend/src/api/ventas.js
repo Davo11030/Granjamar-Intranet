@@ -26,3 +26,14 @@ export async function idCatalogo(lista, nombre, crearFn, campo = 'nombre') {
   const { data } = await crearFn(nombre)
   return data.id
 }
+
+// Manda la nota de venta (PDF en base64) al correo del cliente de la venta. Responde { para }.
+export const enviarNotaVentaCorreo = (id, pdfBase64) => api.post(`/Ventas/${id}/enviar-nota`, { pdfBase64 })
+
+// Genera la nota de venta PDF de la venta y la envía al correo de su cliente. El generador (jspdf) se carga solo aquí.
+export async function enviarNotaPorCorreo(id) {
+  const [{ data }, { notaVentaPdfBase64 }] = await Promise.all([getNotaVenta(id), import('../utils/notaVentaPdf')])
+  const pdf = await notaVentaPdfBase64(data)
+  const r = await enviarNotaVentaCorreo(id, pdf)
+  return r.data.para
+}

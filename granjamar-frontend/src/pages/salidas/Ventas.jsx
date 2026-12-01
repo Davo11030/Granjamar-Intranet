@@ -8,7 +8,7 @@ import Cargando from '../../components/Cargando'
 import Modal from '../../components/Modal'
 import IconoMas from '../../components/IconoMas'
 import usePaginacion from '../../hooks/usePaginacion'
-import { getVentas, getVenta, getNotaVenta, cambiarEstadoVenta, eliminarVenta } from '../../api/ventas'
+import { getVentas, getVenta, getNotaVenta, cambiarEstadoVenta, eliminarVenta, enviarNotaPorCorreo } from '../../api/ventas'
 import { formatearFecha, formatearHora, formatearFechaHora } from '../../utils/fecha'
 import { imprimirTicketVenta, imprimirReporteVentas } from '../../utils/impresionVentas'
 import { useAuth } from '../../context/AuthContext'
@@ -115,6 +115,20 @@ export default function Ventas() {
       toast.error(e.response?.data?.mensaje || 'No se pudo generar la nota de venta')
     } finally {
       setGenerandoNota(null)
+    }
+  }
+
+  // Reenviar la nota de venta al correo del cliente (p. ej. después de una corrección o si falló al cerrar la venta).
+  const [enviandoCorreo, setEnviandoCorreo] = useState(null)
+  const enviarNota = async (id) => {
+    setEnviandoCorreo(id)
+    try {
+      const para = await enviarNotaPorCorreo(id)
+      toast.exito(`Nota de venta enviada a ${para}`)
+    } catch (e) {
+      toast.error(e.response?.data?.mensaje || 'No se pudo enviar la nota por correo')
+    } finally {
+      setEnviandoCorreo(null)
     }
   }
 
@@ -331,6 +345,7 @@ export default function Ventas() {
               <div>
                 <dt className="text-xs font-semibold text-gray-500">Cliente</dt>
                 <dd>{detalle.cliente || 'Público en general'}</dd>
+                {detalle.correoCliente && <dd className="text-xs text-gray-400">{detalle.correoCliente}</dd>}
               </div>
               <div>
                 <dt className="text-xs font-semibold text-gray-500">Forma de pago</dt>
@@ -426,6 +441,16 @@ export default function Ventas() {
                 <button className="gm-pill" onClick={() => descargarNota(detalle.id)} disabled={generandoNota === detalle.id}>
                   {generandoNota === detalle.id ? 'Generando…' : 'Nota de venta (PDF)'}
                 </button>
+                {detalle.correoCliente && (
+                  <button
+                    className="gm-pill"
+                    onClick={() => enviarNota(detalle.id)}
+                    disabled={enviandoCorreo === detalle.id}
+                    title={`Enviar la nota a ${detalle.correoCliente}`}
+                  >
+                    {enviandoCorreo === detalle.id ? 'Enviando…' : 'Enviar por correo'}
+                  </button>
+                )}
                 <button className="gm-btn-cancelar" onClick={() => setDetalle(null)}>
                   Cerrar
                 </button>

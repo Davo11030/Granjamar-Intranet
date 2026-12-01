@@ -21,6 +21,7 @@ builder.Services.AddScoped<AuditoriaService>();
 builder.Services.AddScoped<Empresa.Intranet.API.Servicios.PedidosConsignacionService>();
 builder.Services.AddScoped<Empresa.Intranet.API.Servicios.ConfiguracionDocumentosService>();
 builder.Services.AddScoped<Empresa.Intranet.API.Servicios.ProduccionService>();
+builder.Services.AddScoped<Empresa.Intranet.API.Servicios.CorreoService>();
 // JWT
 var jwtKey = builder.Configuration["Jwt:Key"]!;
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

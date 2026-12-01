@@ -104,6 +104,7 @@ public DbSet<UsuarioPermiso> UsuariosPermiso { get; set; }
         modelBuilder.Entity<ProduccionInventarioLinea>().ToTable("produccion_inventario");
         modelBuilder.Entity<ProduccionReporteFila>().ToTable("produccion_reporte");
         modelBuilder.Entity<Cliente>().ToTable("cliente");
+        modelBuilder.Entity<Cliente>().Property(c => c.Correo).HasMaxLength(254);
         modelBuilder.Entity<FormaPago>().ToTable("forma_pago");
         modelBuilder.Entity<EstadoRecoleccion>().ToTable("estado_recoleccion");
         modelBuilder.Entity<LugarEntrega>().ToTable("lugar_entrega");
