@@ -22,6 +22,8 @@ const MOSTRAR_ESTADO = false // columna "Estado" (Programada / Pendiente entrega
 const MOSTRAR_ACCIONES = MOSTRAR_ESTADO || MOSTRAR_DETALLES
 
 const dinero = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
+// Folio de la nota de venta: el número de la venta a 6 dígitos (igual que en el PDF y el correo).
+const folio = (id) => String(id ?? '').padStart(6, '0')
 const kilos = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 
 const estadoClase = (estado = '') => {
@@ -156,7 +158,14 @@ export default function Ventas() {
       ? detalle.detalles.reduce((acc, d) => acc + Number(d.importe), 0)
       : Number(detalle.total) / (1 - Number(detalle.descuento || 0) / 100)
 
-  const filtrados = datos.filter((d) => (d.cliente || '').toLowerCase().includes(busqueda.toLowerCase()))
+  // Se busca por nombre de cliente o por folio ("123", "000123" o "#123" encuentran la venta 123).
+  const texto = busqueda.trim().toLowerCase()
+  const digitos = texto.replace(/\D/g, '')
+  const filtrados = datos.filter(
+    (d) =>
+      (d.cliente || 'Público en general').toLowerCase().includes(texto) ||
+      (digitos !== '' && folio(d.id).includes(digitos)),
+  )
   const { datosPaginados, pagina, setPagina, total, porPagina } = usePaginacion(filtrados, 20)
 
   return (
@@ -181,7 +190,7 @@ export default function Ventas() {
               setBusqueda(v)
               setPagina(1)
             }}
-            placeholder="Ingresa nombre de cliente"
+            placeholder="Cliente o folio de venta"
             className="w-72 max-w-full"
           />
           <div className="relative" ref={menuRef}>
@@ -217,7 +226,8 @@ export default function Ventas() {
               <table className="gm-tabla">
                 <thead>
                   <tr>
-                    <th aria-hidden="true" className="w-16" />
+                    <th aria-hidden="true" className="w-10" />
+                    <th>Folio</th>
                     <th>Fecha</th>
                     <th>Hora</th>
                     <th>Nombre cliente</th>
@@ -250,6 +260,7 @@ export default function Ventas() {
                           </svg>
                         </button>
                       </td>
+                      <td className="font-mono text-sm">{folio(v.id)}</td>
                       <td>{formatearFecha(v.fechaRegistro)}</td>
                       <td>{formatearHora(v.fechaRegistro)}</td>
                       <td>{v.cliente || 'Público en general'}</td>
@@ -297,7 +308,7 @@ export default function Ventas() {
                   ))}
                   {filtrados.length === 0 && (
                     <tr>
-                      <td colSpan={6 + (MOSTRAR_ESTADO_RECOLECCION ? 1 : 0) + (MOSTRAR_ESTADO ? 1 : 0) + (MOSTRAR_ACCIONES ? 1 : 0)} className="text-center !py-12 text-gray-400">
+                      <td colSpan={7 +(MOSTRAR_ESTADO_RECOLECCION ? 1 : 0) + (MOSTRAR_ESTADO ? 1 : 0) + (MOSTRAR_ACCIONES ? 1 : 0)} className="text-center !py-12 text-gray-400">
                         {errorCarga ? 'No se pudo cargar la información. Recarga la página para intentar de nuevo.' : 'Sin ventas registradas'}
                       </td>
                     </tr>
