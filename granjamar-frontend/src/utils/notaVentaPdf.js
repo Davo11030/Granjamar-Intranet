@@ -47,7 +47,9 @@ const kilos = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDig
 // Fecha y hora de Ensenada, como en el resto de la intranet (el servidor manda UTC).
 const fecha = (f) => formatearFecha(f)
 const hora = (f) => formatearHora(f)
-export const folioNota = (id) => String(id ?? '').padStart(6, '0')
+import { folioNota } from './folioVenta'
+
+export { folioNota }
 export const nombreArchivoNota = (datos) => `Nota de venta ${folioNota(datos.id)}`
 
 const cargarImagen = (src) =>

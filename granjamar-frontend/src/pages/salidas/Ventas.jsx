@@ -11,6 +11,7 @@ import usePaginacion from '../../hooks/usePaginacion'
 import { getVentas, getVenta, getNotaVenta, cambiarEstadoVenta, eliminarVenta, enviarNotaPorCorreo } from '../../api/ventas'
 import { formatearFecha, formatearHora, formatearFechaHora } from '../../utils/fecha'
 import { imprimirReporteVentas } from '../../utils/impresionVentas'
+import { folioNota } from '../../utils/folioVenta'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { avisar } from '../../utils/avisoCarga'
@@ -157,7 +158,18 @@ export default function Ventas() {
       ? detalle.detalles.reduce((acc, d) => acc + Number(d.importe), 0)
       : Number(detalle.total) / (1 - Number(detalle.descuento || 0) / 100)
 
-  const filtrados = datos.filter((d) => (d.cliente || '').toLowerCase().includes(busqueda.toLowerCase()))
+  // Se busca por cliente o por folio de la nota (000123, 123 o "N° 123" encuentran la misma venta).
+  const textoBusqueda = busqueda.trim().toLowerCase()
+  // Con el folio completo (000123), con ceros o con "N°" se busca ese folio exacto; con unos cuantos números, los que
+  // los contienen.
+  const sinPrefijo = textoBusqueda.replace(/^(n[°º.o]?\s*|#)/, '')
+  const folioExacto = sinPrefijo !== textoBusqueda || /^0/.test(sinPrefijo) || sinPrefijo.length >= 6
+  const folioBuscado = sinPrefijo.replace(/^0+(?=\d)/, '')
+  const coincideFolio = (id) =>
+    /^\d+$/.test(folioBuscado) && (folioExacto ? String(id) === folioBuscado : String(id).includes(folioBuscado))
+  const filtrados = datos.filter(
+    (d) => (d.cliente || 'público en general').toLowerCase().includes(textoBusqueda) || coincideFolio(d.id),
+  )
   const { datosPaginados, pagina, setPagina, total, porPagina } = usePaginacion(filtrados, 20)
 
   return (
@@ -182,7 +194,7 @@ export default function Ventas() {
               setBusqueda(v)
               setPagina(1)
             }}
-            placeholder="Ingresa nombre de cliente"
+            placeholder="Cliente o folio de la nota"
             className="w-72 max-w-full"
           />
           <div className="relative" ref={menuRef}>
@@ -219,6 +231,7 @@ export default function Ventas() {
                 <thead>
                   <tr>
                     <th aria-hidden="true" className="w-16" />
+                    <th>Folio</th>
                     <th>Fecha</th>
                     <th>Hora</th>
                     <th>Nombre cliente</th>
@@ -251,6 +264,7 @@ export default function Ventas() {
                           </svg>
                         </button>
                       </td>
+                      <td className="font-mono text-sm">{folioNota(v.id)}</td>
                       <td>{formatearFecha(v.fechaRegistro)}</td>
                       <td>{formatearHora(v.fechaRegistro)}</td>
                       <td>{v.cliente || 'Público en general'}</td>
@@ -298,7 +312,7 @@ export default function Ventas() {
                   ))}
                   {filtrados.length === 0 && (
                     <tr>
-                      <td colSpan={6 + (MOSTRAR_ESTADO_RECOLECCION ? 1 : 0) + (MOSTRAR_ESTADO ? 1 : 0) + (MOSTRAR_ACCIONES ? 1 : 0)} className="text-center !py-12 text-gray-400">
+                      <td colSpan={7 + (MOSTRAR_ESTADO_RECOLECCION ? 1 : 0) + (MOSTRAR_ESTADO ? 1 : 0) + (MOSTRAR_ACCIONES ? 1 : 0)} className="text-center !py-12 text-gray-400">
                         {errorCarga ? 'No se pudo cargar la información. Recarga la página para intentar de nuevo.' : 'Sin ventas registradas'}
                       </td>
                     </tr>
@@ -311,7 +325,7 @@ export default function Ventas() {
         )}
       </div>
 
-      <Modal abierto={!!detalle} onCerrar={() => setDetalle(null)} titulo={`Venta #${detalle?.id ?? ''}`} ancho="max-w-2xl">
+      <Modal abierto={!!detalle} onCerrar={() => setDetalle(null)} titulo={`Venta N° ${detalle ? folioNota(detalle.id) : ''}`} ancho="max-w-2xl">
         {detalle && (
           <>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
