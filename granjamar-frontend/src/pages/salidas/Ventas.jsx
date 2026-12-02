@@ -10,7 +10,7 @@ import IconoMas from '../../components/IconoMas'
 import usePaginacion from '../../hooks/usePaginacion'
 import { getVentas, getVenta, getNotaVenta, cambiarEstadoVenta, eliminarVenta, enviarNotaPorCorreo } from '../../api/ventas'
 import { formatearFecha, formatearHora, formatearFechaHora } from '../../utils/fecha'
-import { imprimirTicketVenta, imprimirReporteVentas } from '../../utils/impresionVentas'
+import { imprimirReporteVentas } from '../../utils/impresionVentas'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { avisar } from '../../utils/avisoCarga'
@@ -97,11 +97,6 @@ export default function Ventas() {
       setCancelando(false)
     }
   }
-
-  const imprimirTicket = (id) =>
-    imprimirTicketVenta(() => getVenta(id).then((r) => r.data)).catch((e) =>
-      toast.error(e.response?.data?.mensaje || e.message || 'No se pudo imprimir el ticket'),
-    )
 
   // Nota de venta formal (PDF tamaño carta). El generador (con jspdf) se carga solo al pedir la nota, no con la lista.
   const [generandoNota, setGenerandoNota] = useState(null)
@@ -238,24 +233,9 @@ export default function Ventas() {
                     <tr key={v.id}>
                       <td>
                         <button
-                          onClick={() => imprimirTicket(v.id)}
-                          className="text-gray-400 hover:text-teal"
-                          aria-label="Imprimir ticket"
-                          title="Imprimir ticket"
-                        >
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                            <path
-                              d="M6 9V3h12v6M6 18H4v-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6h-2M6 14h12v7H6z"
-                              stroke="currentColor"
-                              strokeWidth="1.6"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                        </button>
-                        <button
                           onClick={() => descargarNota(v.id)}
                           disabled={generandoNota === v.id}
-                          className="ml-2 text-gray-400 hover:text-teal disabled:opacity-40"
+                          className="text-gray-400 hover:text-teal disabled:opacity-40"
                           aria-label="Descargar nota de venta (PDF)"
                           title="Nota de venta (PDF carta)"
                         >
