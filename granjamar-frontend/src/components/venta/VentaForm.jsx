@@ -120,8 +120,9 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     getProductos().then((r) => setProductos(r.data)).catch(avisar('No se pudieron cargar los productos'))
     getUbicaciones().then((r) => setUbicacionesTodas(r.data)).catch(avisar('No se pudieron cargar las existencias por ubicación'))
     getEmpresas().then((r) => setEmpresas(r.data)).catch(avisar('No se pudieron cargar las empresas'))
-    if (esMayoreo) getClientes().then((r) => setClientes(r.data)).catch(avisar('No se pudieron cargar los clientes'))
-  }, [esMayoreo])
+    // También en mostrador: ahí el cliente es opcional, pero si se elige uno de la lista se le manda la nota por correo.
+    getClientes().then((r) => setClientes(r.data)).catch(avisar('No se pudieron cargar los clientes'))
+  }, [])
 
   // Ventas solo puede surtirse del inventario propio (Granjamar/Conpaq), nunca de
   // resguardo o consignación.
@@ -226,7 +227,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     })
     if (filas.length) setArticulos(filas)
 
-    if (esMayoreo) {
+    if (esMayoreo || v.idCliente) {
       setCliente(v.cliente || '')
       setIdCliente(v.idCliente)
     } else {
@@ -269,7 +270,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
   const piezasCambio = useMemo(() => desgloseCambio(Math.max(0, cambio)), [cambio])
 
   // Cliente elegido de la lista (con su correo, al que se manda la nota de venta al cerrar).
-  const clienteSel = esMayoreo && idCliente ? clientes.find((c) => c.id === idCliente) : null
+  const clienteSel = idCliente ? clientes.find((c) => c.id === idCliente) : null
 
   const clienteGuardado = (c) => {
     setClientes((lista) => [...lista.filter((x) => x.id !== c.id), c])
@@ -353,9 +354,9 @@ export default function VentaForm({ modo, ventaEditar = null }) {
 
       const datosVenta = {
         idUsuario: usuario?.id,
-        idCliente: esMayoreo ? idCliente : null,
-        // Venta de mostrador sin nombre: se guarda como "Público en general".
-        nombreCliente: esMayoreo ? null : cliente.trim() || 'Público en general',
+        // En mostrador el cliente de la lista es opcional; si no se eligió, se guarda el nombre escrito o "Público en general".
+        idCliente: idCliente || null,
+        nombreCliente: idCliente ? null : cliente.trim() || 'Público en general',
         idFormaPago,
         idLugarEntrega,
         idEstadoRecoleccion,
@@ -417,7 +418,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                 className="gm-input-amarillo w-56"
                 placeholder={esMayoreo ? 'Escribe aqui' : 'Público en general'}
                 value={cliente}
-                onChange={(e) => (esMayoreo ? buscarCliente(e.target.value) : setCliente(e.target.value))}
+                onChange={(e) => buscarCliente(e.target.value)}
               />
               {/* Correo al que se manda la nota, para confirmarlo de palabra con el cliente. */}
               {clienteSel && (
@@ -428,19 +429,17 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                 </p>
               )}
             </div>
-            {esMayoreo && idCliente && <span className="text-green-600 font-bold">✓</span>}
-            {esMayoreo && (
-              <span className="flex items-center gap-2 text-xs">
-                <button type="button" className="font-semibold text-marca hover:underline" onClick={() => setModalCliente('nuevo')}>
-                  + Nuevo
+            {idCliente && <span className="text-green-600 font-bold">✓</span>}
+            <span className="flex items-center gap-2 text-xs">
+              <button type="button" className="font-semibold text-marca hover:underline" onClick={() => setModalCliente('nuevo')}>
+                + Nuevo
+              </button>
+              {clienteSel && (
+                <button type="button" className="font-semibold text-marca hover:underline" onClick={() => setModalCliente(clienteSel)}>
+                  Editar
                 </button>
-                {clienteSel && (
-                  <button type="button" className="font-semibold text-marca hover:underline" onClick={() => setModalCliente(clienteSel)}>
-                    Editar
-                  </button>
-                )}
-              </span>
-            )}
+              )}
+            </span>
             {sugerencias.length > 0 && (
               <div className="absolute top-full left-32 z-20 mt-1 w-72 max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
                 {sugerencias.map((c) => (

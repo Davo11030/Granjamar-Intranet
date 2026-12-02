@@ -6,7 +6,7 @@ import VentaForm from '../../components/venta/VentaForm'
 import { getVenta } from '../../api/ventas'
 import { useToast } from '../../context/ToastContext'
 
-// Corrige una venta ya registrada: la de un cliente de la lista es de mayoreo; la demás, de mostrador.
+// Corrige una venta ya registrada, de mayoreo o de mostrador (ver abajo cómo se distinguen).
 export default function VentaEditar() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -30,5 +30,7 @@ export default function VentaEditar() {
         <Cargando />
       </Layout>
     )
-  return <VentaForm modo={venta.idCliente ? 'mayoreo' : 'mostrador'} ventaEditar={venta} />
+  // Mostrador siempre lleva lugar de entrega; mayoreo no (y siempre lleva cliente). Una venta de mostrador también puede
+  // tener cliente de la lista, así que el cliente solo no basta para distinguirlas.
+  return <VentaForm modo={venta.idCliente && !venta.lugarEntrega ? 'mayoreo' : 'mostrador'} ventaEditar={venta} />
 }
