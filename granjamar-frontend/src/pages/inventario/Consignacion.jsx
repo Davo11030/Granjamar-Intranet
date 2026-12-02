@@ -16,6 +16,7 @@ import { crearEntrada } from '../../api/entradas'
 import { getEmpresas, getDirecciones } from '../../api/destinos'
 import { getChoferes, getTractocamiones } from '../../api/operadores'
 import { avisar } from '../../utils/avisoCarga'
+import BuscadorProducto from '../../components/BuscadorProducto'
 
 const kg = (n) =>
   Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -288,18 +289,15 @@ export default function InventarioConsignacion() {
             <div className="mt-1 space-y-2">
               {form.filas.map((fila, i) => (
                 <div key={i} className="flex items-center gap-2">
-                  <select
-                    className="gm-input flex-1"
-                    value={fila.codigoProducto}
-                    onChange={(e) => setFila(i, { codigoProducto: e.target.value })}
-                  >
-                    <option value="">Producto…</option>
-                    {productos.map((p) => (
-                      <option key={p.codigo} value={p.codigo}>
-                        {p.codigo} — {p.especie}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex-1">
+                    <BuscadorProducto
+                      className="gm-input w-full"
+                      placeholder="Producto…"
+                      productos={productos}
+                      value={fila.codigoProducto}
+                      onChange={(codigo) => setFila(i, { codigoProducto: codigo })}
+                    />
+                  </div>
                   <input
                     type="number"
                     min="0"

@@ -28,6 +28,8 @@ import { idsEmpresaPermitidos, filtrarPorEmpresasPermitidas } from '../../utils/
 import { fechaHoy } from '../../utils/fecha'
 import { desgloseCambio, sugerenciasEfectivo } from '../../utils/dinero'
 import { avisar } from '../../utils/avisoCarga'
+import BuscadorProducto from '../BuscadorProducto'
+import Autocompletar, { normalizar } from '../Autocompletar'
 
 const money = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
@@ -95,7 +97,6 @@ export default function VentaForm({ modo, ventaEditar = null }) {
 
   const [cliente, setCliente] = useState('')
   const [idCliente, setIdCliente] = useState(null)
-  const [sugerencias, setSugerencias] = useState([])
   // Alta / edición de clientes desde la venta: null = cerrado, 'nuevo' o el cliente que se edita.
   const [modalCliente, setModalCliente] = useState(null)
   const [enviandoNota, setEnviandoNota] = useState(false)
@@ -276,18 +277,31 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     setClientes((lista) => [...lista.filter((x) => x.id !== c.id), c])
     setCliente(c.nombre)
     setIdCliente(c.id)
-    setSugerencias([])
     setModalCliente(null)
   }
 
   const buscarCliente = (texto) => {
     setCliente(texto)
     setIdCliente(null)
-    setSugerencias(
-      texto.length < 2
-        ? []
-        : clientes.filter((c) => c.nombre?.toLowerCase().includes(texto.toLowerCase())).slice(0, 6),
-    )
+  }
+
+  // Sugerencias de clientes desde la primera letra: por nombre o RFC (sin importar acentos; varias palabras, todas).
+  const sugerencias = useMemo(() => {
+    const q = normalizar(cliente)
+    if (!q || idCliente) return []
+    const palabras = q.split(/\s+/)
+    return clientes
+      .filter((c) => {
+        const t = normalizar(`${c.nombre || ''} ${c.rfc || ''}`)
+        return palabras.every((w) => t.includes(w))
+      })
+      .sort((a, b) => (normalizar(b.nombre).startsWith(q) ? 1 : 0) - (normalizar(a.nombre).startsWith(q) ? 1 : 0))
+      .slice(0, 8)
+  }, [clientes, cliente, idCliente])
+
+  const elegirCliente = (c) => {
+    setCliente(c.nombre)
+    setIdCliente(c.id)
   }
 
   const validar = () => {
@@ -414,11 +428,26 @@ export default function VentaForm({ modo, ventaEditar = null }) {
           <div className="relative flex items-center gap-3">
             <span className="text-teal font-semibold text-lg">Nombre cliente:</span>
             <div className="relative">
-              <input
+              <Autocompletar
                 className="gm-input-amarillo w-56"
                 placeholder={esMayoreo ? 'Escribe aqui' : 'Público en general'}
-                value={cliente}
-                onChange={(e) => buscarCliente(e.target.value)}
+                texto={cliente}
+                onTexto={buscarCliente}
+                opciones={sugerencias}
+                onElegir={elegirCliente}
+                // Si se escribió el nombre completo de un cliente y se sale del campo, queda elegido.
+                onCerrar={() => {
+                  if (idCliente) return
+                  const iguales = clientes.filter((c) => normalizar(c.nombre) === normalizar(cliente))
+                  if (iguales.length === 1) elegirCliente(iguales[0])
+                }}
+                renderOpcion={(c) => (
+                  <>
+                    <span className="font-semibold">{c.nombre}</span>
+                    {c.rfc && <span className="ml-2 text-xs text-gray-400">— {c.rfc}</span>}
+                  </>
+                )}
+                sinResultados={esMayoreo ? 'Ningún cliente coincide. Usa "+ Nuevo" para darlo de alta.' : null}
               />
               {/* Correo al que se manda la nota, para confirmarlo de palabra con el cliente. */}
               {clienteSel && (
@@ -440,24 +469,6 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                 </button>
               )}
             </span>
-            {sugerencias.length > 0 && (
-              <div className="absolute top-full left-32 z-20 mt-1 w-72 max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
-                {sugerencias.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => {
-                      setCliente(c.nombre)
-                      setIdCliente(c.id)
-                      setSugerencias([])
-                    }}
-                    className="block w-full px-4 py-2 text-left text-sm hover:bg-[color:var(--color-panel-login)]"
-                  >
-                    <span className="font-semibold">{c.nombre}</span>
-                    {c.rfc && <span className="ml-2 text-xs text-gray-400">— {c.rfc}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           {esMayoreo ? (
@@ -553,18 +564,12 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                       )}
                     </td>
                     <td>
-                      <select
-                        className="rounded border border-gray-300 px-2 py-1 text-sm"
+                      <BuscadorProducto
+                        className="w-28 rounded border border-gray-300 px-2 py-1 text-sm"
+                        productos={productos}
                         value={art.codigo}
-                        onChange={(e) => elegirProducto(i, e.target.value)}
-                      >
-                        <option value="">▼</option>
-                        {productos.map((p) => (
-                          <option key={p.codigo} value={p.codigo}>
-                            {p.codigo}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(codigo) => elegirProducto(i, codigo)}
+                      />
                     </td>
                     <td className="text-sm">
                       {art.descripcion || '—'}

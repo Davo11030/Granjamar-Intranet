@@ -15,6 +15,7 @@ import { crearRequisicion, actualizarRequisicion, getEmbarque, getEmbarquesPorNu
 import { getChoferes, getTractocamiones, getCajas } from '../../api/operadores'
 import { esBodegaRestringida, esEmpresaInterna, ubicacionSugerida } from '../../utils/ubicaciones'
 import { avisar } from '../../utils/avisoCarga'
+import BuscadorProducto from '../../components/BuscadorProducto'
 
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 // La Requisición ya no liga a un lote (idExistencia) específico — solo a una ubicación
@@ -445,18 +446,12 @@ export default function Requisicion() {
                         return (
                           <tr key={fi} className={excede ? 'bg-red-50' : ''}>
                             <td>
-                              <select
-                                className="w-full text-sm outline-none bg-transparent"
+                              <BuscadorProducto
+                                className="w-full min-w-24 text-sm outline-none bg-transparent"
+                                productos={productos}
                                 value={f.codigo}
-                                onChange={(e) => elegirProducto(gi, fi, e.target.value)}
-                              >
-                                <option value="">▼</option>
-                                {productos.map((p) => (
-                                  <option key={p.codigo} value={p.codigo}>
-                                    {p.codigo}
-                                  </option>
-                                ))}
-                              </select>
+                                onChange={(codigo) => elegirProducto(gi, fi, codigo)}
+                              />
                             </td>
                             <td className="text-sm">{f.nombre || '—'}</td>
                             <td className="text-sm">{f.marca || '—'}</td>

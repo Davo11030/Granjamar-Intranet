@@ -16,6 +16,7 @@ import {
 } from '../../api/produccion'
 import { fechaHoy } from '../../utils/fecha'
 import { avisar } from '../../utils/avisoCarga'
+import BuscadorProducto from '../../components/BuscadorProducto'
 
 const EPS = 0.001
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
@@ -291,19 +292,13 @@ export default function ProduccionForm({ modo = 'nuevo' }) {
                 return (
                   <tr key={f.key} className={c?.aviso && !soloLectura ? 'bg-amber-50' : ''}>
                     <td className="align-top">
-                      <select
-                        className="w-full bg-transparent text-sm outline-none disabled:appearance-none disabled:text-gray-700"
+                      <BuscadorProducto
+                        className="w-full min-w-24 bg-transparent text-sm outline-none disabled:text-gray-700"
+                        productos={productos}
                         value={f.codigo}
                         disabled={soloLectura}
-                        onChange={(e) => elegirProducto(f.key, e.target.value)}
-                      >
-                        <option value="">▼</option>
-                        {productos.map((p) => (
-                          <option key={p.codigo} value={p.codigo}>
-                            {p.codigo}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(codigo) => elegirProducto(f.key, codigo)}
+                      />
                     </td>
                     <td className="align-top text-sm">{f.articulo || '—'}</td>
                     {['entrada', 'mp', 'salida'].map((col) => (

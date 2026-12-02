@@ -20,6 +20,7 @@ import {
   MAX_ARCHIVO_DOCUMENTO_MB,
 } from '../../api/documentos'
 import { avisar } from '../../utils/avisoCarga'
+import BuscadorProducto from '../BuscadorProducto'
 
 const FILA = {
   codigoProducto: '', articulo: '', cantidad: '', costo: '', lote: '',
@@ -381,18 +382,12 @@ export default function EntradaForm({ modo, idEditar }) {
                   {cols.map((k) => (
                     <td key={k}>
                       {k === 'codigoProducto' ? (
-                        <select
-                          className="w-full bg-transparent text-sm outline-none"
+                        <BuscadorProducto
+                          className="w-full min-w-24 bg-transparent text-sm outline-none"
+                          productos={productos}
                           value={f.codigoProducto}
-                          onChange={(e) => elegirProducto(i, e.target.value)}
-                        >
-                          <option value="">▼</option>
-                          {productos.map((p) => (
-                            <option key={p.codigo} value={p.codigo}>
-                              {p.codigo}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(codigo) => elegirProducto(i, codigo)}
+                        />
                       ) : k === 'articulo' ? (
                         <span className="text-sm">{f.articulo || '—'}</span>
                       ) : COLUMNAS_DUPLICABLES.includes(k) ? (
