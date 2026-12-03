@@ -1660,9 +1660,6 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<string>("Correo")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<long?>("IdDireccion")
-                        .HasColumnType("bigint");
-
                     b.Property<string>("Nombre")
                         .HasColumnType("nvarchar(max)");
 
@@ -1671,9 +1668,22 @@ namespace Empresa.Intranet.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.ToTable("usuario", (string)null);
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.UsuarioDireccion", b =>
+                {
+                    b.Property<long>("IdUsuario")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IdDireccion")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("IdUsuario", "IdDireccion");
+
                     b.HasIndex("IdDireccion");
 
-                    b.ToTable("usuario", (string)null);
+                    b.ToTable("usuario_direccion", (string)null);
                 });
 
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.UsuarioPermiso", b =>
@@ -2367,14 +2377,23 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Navigation("Existencia");
                 });
 
-            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.Usuario", b =>
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.UsuarioDireccion", b =>
                 {
                     b.HasOne("Empresa.Intranet.Domain.Entities.Direccion", "Direccion")
                         .WithMany()
                         .HasForeignKey("IdDireccion")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Usuario", "Usuario")
+                        .WithMany("Locaciones")
+                        .HasForeignKey("IdUsuario")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("Direccion");
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.UsuarioPermiso", b =>
@@ -2617,6 +2636,8 @@ namespace Empresa.Intranet.Infrastructure.Migrations
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.Usuario", b =>
                 {
                     b.Navigation("HistorialesMovimiento");
+
+                    b.Navigation("Locaciones");
 
                     b.Navigation("Permisos");
                 });

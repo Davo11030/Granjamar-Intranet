@@ -132,8 +132,8 @@ export default function VentaForm({ modo, ventaEditar = null }) {
   // Pago en dólares: pesos por dólar (por defecto el del sistema, Admin → Documentos → Corte de caja).
   const [tipoCambio, setTipoCambio] = useState('')
   // Locación del usuario: si tiene, solo vende producto de esa dirección.
-  const [idLocacion, setIdLocacion] = useState(null)
-  const [nombreLocacion, setNombreLocacion] = useState('')
+  // Locaciones del usuario: solo vende producto de esas direcciones. Vacío = todas.
+  const [misLocaciones, setMisLocaciones] = useState([])
   const [error, setError] = useState('')
   const [guardando, setGuardando] = useState(false)
 
@@ -143,8 +143,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     getEmpresas().then((r) => setEmpresas(r.data)).catch(avisar('No se pudieron cargar las empresas'))
     getPerfil()
       .then((r) => {
-        setIdLocacion(r.data.idDireccion ?? null)
-        setNombreLocacion(r.data.idDireccion ? r.data.locacion || '' : '')
+        setMisLocaciones(r.data.locaciones || [])
       })
       .catch(avisar('No se pudo cargar tu locación'))
     getConfiguracionCorte()
@@ -175,8 +174,10 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         })
       : ubicacionesTodas
     const propias = filtrarPorEmpresasPermitidas(base, permitidas)
-    return idLocacion ? propias.filter((u) => Number(u.idDireccion) === Number(idLocacion)) : propias
-  }, [ubicacionesTodas, empresas, ventaEditar, idLocacion])
+    return misLocaciones.length
+      ? propias.filter((u) => misLocaciones.some((l) => Number(l.id) === Number(u.idDireccion)))
+      : propias
+  }, [ubicacionesTodas, empresas, ventaEditar, misLocaciones])
 
   const stockDe = (codigo) =>
     ubicaciones.filter((u) => u.codigoProducto === codigo).reduce((s, u) => s + Number(u.cantidadKilos || 0), 0)
@@ -545,8 +546,8 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         </div>
 
         <p className="mb-2 text-xs text-gray-400">
-          {nombreLocacion
-            ? `El stock disponible es únicamente el de tu locación (${nombreLocacion}).`
+          {misLocaciones.length
+            ? `El stock disponible es únicamente el de ${misLocaciones.length === 1 ? 'tu locación' : 'tus locaciones'} (${misLocaciones.map((l) => l.nombre).join(', ')}).`
             : 'El stock disponible es únicamente el de nuestro inventario (Granjamar/Conpaq).'}
         </p>
 

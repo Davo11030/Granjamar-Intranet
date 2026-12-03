@@ -49,6 +49,7 @@ public class AppDbContext : DbContext
     public DbSet<Venta> Ventas { get; set; }
     public DbSet<PagoVenta> PagosVenta { get; set; }
     public DbSet<PagoVentaFactura> PagosVentaFactura { get; set; }
+    public DbSet<UsuarioDireccion> UsuariosDireccion { get; set; }
     public DbSet<Departamento> Departamentos { get; set; }
     public DbSet<UbicacionProducto> UbicacionesProducto { get; set; }
     public DbSet<Produccion> Producciones { get; set; }
@@ -154,8 +155,13 @@ public DbSet<UsuarioPermiso> UsuariosPermiso { get; set; }
             .Property(v => v.NombreCliente).HasMaxLength(200);
         modelBuilder.Entity<Venta>()
             .HasOne(v => v.Direccion).WithMany().HasForeignKey(v => v.IdDireccion).OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Usuario>()
-            .HasOne(u => u.Direccion).WithMany().HasForeignKey(u => u.IdDireccion).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<UsuarioDireccion>(e =>
+        {
+            e.ToTable("usuario_direccion");
+            e.HasKey(x => new { x.IdUsuario, x.IdDireccion });
+            e.HasOne(x => x.Usuario).WithMany(u => u.Locaciones).HasForeignKey(x => x.IdUsuario).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Direccion).WithMany().HasForeignKey(x => x.IdDireccion).OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<Direccion>().Property(d => d.SerieFactura).HasMaxLength(20);
         modelBuilder.Entity<Direccion>().Property(d => d.SerieRemision).HasMaxLength(20);
         modelBuilder.Entity<Direccion>().Property(d => d.Cuenta).HasMaxLength(30);

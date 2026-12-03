@@ -25,7 +25,7 @@ const ROTULO_FORMA = { Dolares: 'Dólares', Credito: 'Crédito', 'Tarjeta Credit
 const LINEA_VACIA = { serieFactura: '', factura: '', serieRemision: '', remision: '', importe: '' }
 
 export default function CorteCaja() {
-  const { esAdmin, puede, puedeAlguno } = useAuth()
+  const { esAdmin, puedeAlguno } = useAuth()
   const toast = useToast()
   const puedeCapturar = puedeAlguno([['ventas', 'corte'], ['ventas', 'editar']])
 
@@ -37,7 +37,7 @@ export default function CorteCaja() {
   const [idUsuario, setIdUsuario] = useState('')
   const [locaciones, setLocaciones] = useState([])
   const [idDireccion, setIdDireccion] = useState('')
-  const [miLocacion, setMiLocacion] = useState(null) // { id, nombre } del usuario
+  const [misLocaciones, setMisLocaciones] = useState(null) // [{ id, nombre }] del usuario; [] = todas
   const [config, setConfig] = useState({ titulo: 'GRANJAMAR', tipoCambio: 20 })
   const [supervisor, setSupervisor] = useState('')
   const [anticipos, setAnticipos] = useState('')
@@ -49,8 +49,6 @@ export default function CorteCaja() {
   const [editar, setEditar] = useState(null) // { cobro, cuenta, lineas }
   const [guardando, setGuardando] = useState(false)
 
-  // Quien solo tiene el permiso de corte ve su propia caja; quien puede ver ventas elige cajero y locación.
-  const veTodo = esAdmin || puede('ventas', 'ver')
 
   useEffect(() => {
     getConfiguracionCorte()
@@ -58,12 +56,11 @@ export default function CorteCaja() {
       .catch(() => {})
     getPerfil()
       .then((r) => {
-        if (r.data.idDireccion) {
-          setMiLocacion({ id: r.data.idDireccion, nombre: r.data.locacion })
-          setIdDireccion((v) => v || String(r.data.idDireccion))
-        }
+        const mias = r.data.locaciones || []
+        setMisLocaciones(mias)
+        if (mias.length === 1) setIdDireccion((v) => v || String(mias[0].id))
       })
-      .catch(() => {})
+      .catch(() => setMisLocaciones([]))
     Promise.all([getEmpresas(), getDirecciones()])
       .then(([e, d]) => {
         const internas = idsEmpresaPermitidos(e.data, { interna: true })
@@ -85,17 +82,25 @@ export default function CorteCaja() {
     setCargando(true)
     const params = { desde, hasta }
     if (idUsuario) params.idUsuario = idUsuario
-    if (idDireccion && veTodo) params.idDireccion = idDireccion
+    if (idDireccion) params.idDireccion = idDireccion
     getCorteCaja(params)
       .then((r) => setCobros(r.data))
       .catch(avisar('No se pudo cargar el corte de caja'))
       .finally(() => setCargando(false))
-  }, [desde, hasta, idUsuario, idDireccion, rangoInvalido, recarga, veTodo])
+  }, [desde, hasta, idUsuario, idDireccion, rangoInvalido, recarga])
 
   const corte = useMemo(() => armarCorte(cobros, anticipos), [cobros, anticipos])
 
-  const locacionSel = locaciones.find((l) => String(l.id) === String(idDireccion))
-  const sucursal = veTodo ? (locacionSel ? locacionSel.direccion : idDireccion ? miLocacion?.nombre || '' : 'Todas') : miLocacion?.nombre || ''
+  // Quien tiene locaciones asignadas solo elige entre ellas; sin locaciones (p. ej. el admin) elige cualquiera.
+  const opcionesLocacion = misLocaciones?.length
+    ? misLocaciones.map((l) => ({ id: l.id, direccion: l.nombre }))
+    : locaciones
+  const locacionSel = opcionesLocacion.find((l) => String(l.id) === String(idDireccion))
+  const sucursal = locacionSel
+    ? locacionSel.direccion
+    : misLocaciones?.length
+      ? misLocaciones.map((l) => l.nombre).join(', ')
+      : 'Todas'
   const info = { titulo: config.titulo, sucursal, desde, hasta, supervisor: supervisor.trim(), tipoCambio: config.tipoCambio }
   const fechaTitulo = desde === hasta ? fechaCorta(desde) : `${fechaCorta(desde)} al ${fechaCorta(hasta)}`
 
@@ -196,19 +201,17 @@ export default function CorteCaja() {
           >
             Hoy
           </button>
-          {veTodo && (
-            <label className="text-xs text-gray-500">
-              Locación
-              <select className={filtro} value={idDireccion} onChange={(e) => setIdDireccion(e.target.value)}>
-                <option value="">Todas</option>
-                {locaciones.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.direccion}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <label className="text-xs text-gray-500">
+            Locación
+            <select className={filtro} value={idDireccion} onChange={(e) => setIdDireccion(e.target.value)}>
+              {opcionesLocacion.length !== 1 && <option value="">{misLocaciones?.length ? 'Todas mis locaciones' : 'Todas'}</option>}
+              {opcionesLocacion.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.direccion}
+                </option>
+              ))}
+            </select>
+          </label>
           {esAdmin && (
             <label className="text-xs text-gray-500">
               Cajero

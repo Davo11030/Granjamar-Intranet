@@ -68,8 +68,8 @@ public class UsuariosController : ControllerBase
                 Nombre = u.Nombre,
                 Puesto = u.Puesto,
                 Correo = u.Correo,
-                IdDireccion = u.IdDireccion,
-                Locacion = u.Direccion != null ? u.Direccion.DireccionTexto : null
+                Locaciones = u.Locaciones.OrderBy(l => l.Direccion.DireccionTexto)
+                    .Select(l => new LocacionDto { Id = l.IdDireccion, Nombre = l.Direccion.DireccionTexto }).ToList()
             })
             .ToListAsync();
 
@@ -81,7 +81,7 @@ public class UsuariosController : ControllerBase
     [Authorize]
     public async Task<IActionResult> GetPerfil()
     {
-        var usuario = await _context.Usuarios.Include(u => u.Direccion)
+        var usuario = await _context.Usuarios.Include(u => u.Locaciones).ThenInclude(l => l.Direccion)
             .FirstOrDefaultAsync(u => u.Id == this.IdUsuarioActual());
         if (usuario == null) return NotFound();
 
@@ -91,8 +91,7 @@ public class UsuariosController : ControllerBase
             Nombre = usuario.Nombre,
             Puesto = usuario.Puesto,
             Correo = usuario.Correo,
-            IdDireccion = usuario.IdDireccion,
-            Locacion = usuario.Direccion?.DireccionTexto
+            Locaciones = LocacionesDe(usuario)
         });
     }
 
@@ -298,16 +297,36 @@ public class UsuariosController : ControllerBase
         return NoContent();
     }
 
-    // La locación de un usuario es una dirección activa (de Granjamar: la pantalla solo ofrece esas).
-    private async Task<string?> ValidarLocacionAsync(uint? idDireccion)
+    // Las locaciones de un usuario son direcciones activas (de Granjamar: la pantalla solo ofrece esas).
+    private async Task<string?> ValidarLocacionesAsync(List<uint> ids)
     {
-        if (idDireccion == null) return null;
-        var existe = await _context.Direcciones.AnyAsync(d => d.Id == idDireccion && d.Activo);
-        return existe ? null : "La locación elegida no existe o fue dada de baja";
+        if (ids.Count == 0) return null;
+        var existen = await _context.Direcciones.CountAsync(d => ids.Contains(d.Id) && d.Activo);
+        return existen == ids.Count ? null : "Una de las locaciones elegidas no existe o fue dada de baja";
     }
 
-    private async Task<string?> NombreLocacionAsync(uint? idDireccion) =>
-        idDireccion == null ? null : (await _context.Direcciones.FindAsync(idDireccion))?.DireccionTexto;
+    private static List<uint> IdsLocaciones(CrearUsuarioDto dto) => (dto.IdsDireccion ?? new()).Distinct().ToList();
+
+    private async Task<string?> NombresLocacionesAsync(uint idUsuario)
+    {
+        var nombres = await _context.UsuariosDireccion.Where(l => l.IdUsuario == idUsuario)
+            .Select(l => l.Direccion.DireccionTexto).OrderBy(n => n).ToListAsync();
+        return nombres.Count == 0 ? null : string.Join(", ", nombres);
+    }
+
+    private static List<LocacionDto> LocacionesDe(Usuario usuario) => usuario.Locaciones
+        .OrderBy(l => l.Direccion.DireccionTexto)
+        .Select(l => new LocacionDto { Id = l.IdDireccion, Nombre = l.Direccion.DireccionTexto })
+        .ToList();
+
+    // Deja al usuario con exactamente estas locaciones.
+    private async Task GuardarLocacionesAsync(uint idUsuario, List<uint> ids)
+    {
+        var actuales = await _context.UsuariosDireccion.Where(l => l.IdUsuario == idUsuario).ToListAsync();
+        _context.UsuariosDireccion.RemoveRange(actuales.Where(l => !ids.Contains(l.IdDireccion)));
+        foreach (var id in ids.Where(id => actuales.All(l => l.IdDireccion != id)))
+            _context.UsuariosDireccion.Add(new UsuarioDireccion { IdUsuario = idUsuario, IdDireccion = id });
+    }
 
     // GET api/usuarios/5
     [HttpGet("{id}")]
@@ -315,7 +334,8 @@ public class UsuariosController : ControllerBase
     [AdminOnly]
     public async Task<IActionResult> GetPorId(uint id)
     {
-        var usuario = await _context.Usuarios.Include(u => u.Direccion).FirstOrDefaultAsync(u => u.Id == id);
+        var usuario = await _context.Usuarios.Include(u => u.Locaciones).ThenInclude(l => l.Direccion)
+            .FirstOrDefaultAsync(u => u.Id == id);
         if (usuario == null) return NotFound();
 
         return Ok(new UsuarioDto
@@ -324,8 +344,7 @@ public class UsuariosController : ControllerBase
             Nombre = usuario.Nombre,
             Puesto = usuario.Puesto,
             Correo = usuario.Correo,
-            IdDireccion = usuario.IdDireccion,
-            Locacion = usuario.Direccion?.DireccionTexto
+            Locaciones = LocacionesDe(usuario)
         });
     }
 
@@ -348,7 +367,8 @@ public class UsuariosController : ControllerBase
         if (correo != null && !FormatoCorreo.IsMatch(correo))
             return BadRequest(new { mensaje = "El correo electrónico no es válido" });
 
-        var errorLocacion = await ValidarLocacionAsync(dto.IdDireccion);
+        var idsLocaciones = IdsLocaciones(dto);
+        var errorLocacion = await ValidarLocacionesAsync(idsLocaciones);
         if (errorLocacion != null) return BadRequest(new { mensaje = errorLocacion });
 
         var usuario = new Usuario
@@ -356,7 +376,7 @@ public class UsuariosController : ControllerBase
             Nombre = dto.Nombre,
             Puesto = dto.Puesto,
             Correo = correo,
-            IdDireccion = dto.IdDireccion,
+            Locaciones = idsLocaciones.Select(i => new UsuarioDireccion { IdDireccion = i }).ToList(),
             Contrasena = BCrypt.Net.BCrypt.HashPassword(dto.Contrasena)
         };
 
@@ -365,7 +385,7 @@ public class UsuariosController : ControllerBase
 
         // Nunca se registra la contraseña en la auditoría.
         await _auditoria.RegistrarAsync("usuarios", usuario.Id.ToString(), "CREAR", null,
-            new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locacion = await NombreLocacionAsync(usuario.IdDireccion) }, this.IdUsuarioActual());
+            new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locaciones = await NombresLocacionesAsync(usuario.Id) }, this.IdUsuarioActual());
 
         return CreatedAtAction(nameof(GetPorId), new { id = usuario.Id },
             new UsuarioDto { Id = usuario.Id, Nombre = usuario.Nombre, Puesto = usuario.Puesto, Correo = usuario.Correo });
@@ -406,16 +426,17 @@ public class UsuariosController : ControllerBase
         if (correo != null && !FormatoCorreo.IsMatch(correo))
             return BadRequest(new { mensaje = "El correo electrónico no es válido" });
 
-        var errorLocacion = await ValidarLocacionAsync(dto.IdDireccion);
+        var idsLocaciones = IdsLocaciones(dto);
+        var errorLocacion = await ValidarLocacionesAsync(idsLocaciones);
         if (errorLocacion != null) return BadRequest(new { mensaje = errorLocacion });
 
-        var antes = new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locacion = await NombreLocacionAsync(usuario.IdDireccion) };
+        var antes = new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locaciones = await NombresLocacionesAsync(id) };
         var cambioContrasena = !string.IsNullOrEmpty(dto.Contrasena);
 
         usuario.Nombre = nombre;
         usuario.Puesto = dto.Puesto.Trim();
         usuario.Correo = correo;
-        usuario.IdDireccion = dto.IdDireccion;
+        await GuardarLocacionesAsync(id, idsLocaciones);
 
         if (cambioContrasena)
             usuario.Contrasena = BCrypt.Net.BCrypt.HashPassword(dto.Contrasena);
@@ -423,7 +444,7 @@ public class UsuariosController : ControllerBase
         await _context.SaveChangesAsync();
 
         await _auditoria.RegistrarAsync("usuarios", id.ToString(), "MODIFICAR", antes,
-            new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locacion = await NombreLocacionAsync(usuario.IdDireccion), contrasenaCambiada = cambioContrasena },
+            new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locaciones = await NombresLocacionesAsync(id), contrasenaCambiada = cambioContrasena },
             this.IdUsuarioActual());
 
         return NoContent();

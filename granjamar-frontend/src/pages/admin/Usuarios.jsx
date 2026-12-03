@@ -48,6 +48,30 @@ const ACCIONES = ['ver', 'crear', 'editar', 'eliminar', 'corte']
 const COLUMNAS = ACCIONES.filter((a) => a !== 'corte')
 const PUESTOS = ['admin', 'lic', 'gerente', 'supervisor', 'inge']
 
+// Locaciones del usuario (puede tener varias). Ninguna marcada = todas.
+function SelectorLocaciones({ locaciones, valor, onChange }) {
+  const marcar = (id, si) => onChange(si ? [...valor, String(id)] : valor.filter((x) => x !== String(id)))
+  return (
+    <div className="block">
+      <span className="text-sm font-semibold text-teal">Locaciones</span>
+      <div className="mt-1 space-y-1 rounded-xl bg-gray-50 px-3 py-2">
+        {locaciones.map((l) => (
+          <label key={l.id} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={valor.includes(String(l.id))} onChange={(e) => marcar(l.id, e.target.checked)} />
+            {l.direccion} — {l.municipio}
+          </label>
+        ))}
+        {locaciones.length === 0 && <p className="text-sm text-gray-400">No hay direcciones de Granjamar</p>}
+      </div>
+      <span className="mt-1 block text-xs text-gray-500">
+        {valor.length === 0
+          ? 'Sin ninguna marcada: vende de todas y hace el corte de todas.'
+          : 'Solo vende producto de estas direcciones y en el corte de caja solo elige entre ellas.'}
+      </span>
+    </div>
+  )
+}
+
 export default function Usuarios() {
   const [errorCarga, setErrorCarga] = useState(false)
   const { usuario: actual } = useAuth()
@@ -63,8 +87,8 @@ export default function Usuarios() {
   const [sel, setSel] = useState(null)
   const [permisosUsuario, setPermisosUsuario] = useState([])
   const [guardando, setGuardando] = useState(false)
-  const [form, setForm] = useState({ nombre: '', puesto: '', contrasena: '', correo: '', idDireccion: '' })
-  const [formEdit, setFormEdit] = useState({ id: null, nombre: '', puesto: '', correo: '', contrasena: '', idDireccion: '' })
+  const [form, setForm] = useState({ nombre: '', puesto: '', contrasena: '', correo: '', idsDireccion: [] })
+  const [formEdit, setFormEdit] = useState({ id: null, nombre: '', puesto: '', correo: '', contrasena: '', idsDireccion: [] })
   // Locaciones: las direcciones de la empresa interna (Granjamar). Definen de dónde vende cada usuario.
   const [locaciones, setLocaciones] = useState([])
   const [formP, setFormP] = useState({ modulo: '', accion: '', descripcion: '' })
@@ -136,10 +160,10 @@ export default function Usuarios() {
       return toast.advertencia('La contraseña debe tener al menos 4 caracteres')
     setGuardando(true)
     try {
-      await crearUsuario({ ...form, nombre: form.nombre.trim(), idDireccion: form.idDireccion ? Number(form.idDireccion) : null, idUsuario: actual?.id })
+      await crearUsuario({ ...form, nombre: form.nombre.trim(), idsDireccion: form.idsDireccion.map(Number), idUsuario: actual?.id })
       toast.exito('Usuario creado')
       setModalUsuario(false)
-      setForm({ nombre: '', puesto: '', contrasena: '', correo: '', idDireccion: '' })
+      setForm({ nombre: '', puesto: '', contrasena: '', correo: '', idsDireccion: [] })
       cargar()
     } catch (e) {
       toast.error(e.response?.data?.mensaje || 'No se pudo crear el usuario')
@@ -149,7 +173,7 @@ export default function Usuarios() {
   }
 
   const abrirEditar = (u) => {
-    setFormEdit({ id: u.id, nombre: u.nombre || '', puesto: u.puesto || '', correo: u.correo || '', contrasena: '', idDireccion: u.idDireccion ? String(u.idDireccion) : '' })
+    setFormEdit({ id: u.id, nombre: u.nombre || '', puesto: u.puesto || '', correo: u.correo || '', contrasena: '', idsDireccion: (u.locaciones || []).map((l) => String(l.id)) })
     setModalEditar(true)
   }
 
@@ -165,7 +189,7 @@ export default function Usuarios() {
         puesto: formEdit.puesto,
         correo: formEdit.correo,
         contrasena: formEdit.contrasena || '',
-        idDireccion: formEdit.idDireccion ? Number(formEdit.idDireccion) : null,
+        idsDireccion: formEdit.idsDireccion.map(Number),
       })
       toast.exito('Usuario actualizado')
       setModalEditar(false)
@@ -279,7 +303,7 @@ export default function Usuarios() {
                   <th className="italic">Usuario</th>
                   <th>Puesto</th>
                   <th>Correo</th>
-                  <th>Locación</th>
+                  <th>Locaciones</th>
                   <th aria-hidden="true" />
                 </tr>
               </thead>
@@ -289,7 +313,7 @@ export default function Usuarios() {
                     <td className="font-semibold">{u.nombre}</td>
                     <td className="capitalize">{u.puesto || '—'}</td>
                     <td className="text-sm text-gray-500">{u.correo || '—'}</td>
-                    <td className="text-sm">{u.locacion || <span className="text-gray-400">Todas</span>}</td>
+                    <td className="text-sm">{u.locaciones?.length ? u.locaciones.map((l) => l.nombre).join(', ') : <span className="text-gray-400">Todas</span>}</td>
                     <td className="text-right whitespace-nowrap">
                       <button className="gm-pill mr-2" onClick={() => abrirEditar(u)}>
                         Editar
@@ -346,20 +370,7 @@ export default function Usuarios() {
             <span className="text-sm font-semibold text-teal">Correo electrónico</span>
             <input type="email" className="gm-input mt-1" placeholder="opcional" value={form.correo} onChange={(e) => setForm({ ...form, correo: e.target.value })} />
           </label>
-          <label className="block">
-            <span className="text-sm font-semibold text-teal">Locación</span>
-            <select className="gm-input mt-1" value={form.idDireccion} onChange={(e) => setForm({ ...form, idDireccion: e.target.value })}>
-              <option value="">Todas (sin locación fija)</option>
-              {locaciones.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.direccion} — {l.municipio}
-                </option>
-              ))}
-            </select>
-            <span className="mt-1 block text-xs text-gray-500">
-              Sus ventas solo toman producto de esta dirección y su corte lleva sus series de factura y remisión y su CTA.
-            </span>
-          </label>
+          <SelectorLocaciones locaciones={locaciones} valor={form.idsDireccion} onChange={(ids) => setForm({ ...form, idsDireccion: ids })} />
         </div>
         <div className="mt-8 flex justify-between">
           <button className="gm-btn-cancelar" onClick={() => setModalUsuario(false)}>
@@ -395,20 +406,7 @@ export default function Usuarios() {
             <span className="text-sm font-semibold text-teal">Correo electrónico</span>
             <input type="email" className="gm-input mt-1" placeholder="opcional" value={formEdit.correo} onChange={(e) => setFormEdit({ ...formEdit, correo: e.target.value })} />
           </label>
-          <label className="block">
-            <span className="text-sm font-semibold text-teal">Locación</span>
-            <select className="gm-input mt-1" value={formEdit.idDireccion} onChange={(e) => setFormEdit({ ...formEdit, idDireccion: e.target.value })}>
-              <option value="">Todas (sin locación fija)</option>
-              {locaciones.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.direccion} — {l.municipio}
-                </option>
-              ))}
-            </select>
-            <span className="mt-1 block text-xs text-gray-500">
-              Sus ventas solo toman producto de esta dirección y su corte lleva sus series de factura y remisión y su CTA.
-            </span>
-          </label>
+          <SelectorLocaciones locaciones={locaciones} valor={formEdit.idsDireccion} onChange={(ids) => setFormEdit({ ...formEdit, idsDireccion: ids })} />
           <label className="block">
             <span className="text-sm font-semibold text-teal">Nueva contraseña</span>
             <input type="password" className="gm-input mt-1" placeholder="dejar en blanco para no cambiarla" value={formEdit.contrasena} onChange={(e) => setFormEdit({ ...formEdit, contrasena: e.target.value })} />

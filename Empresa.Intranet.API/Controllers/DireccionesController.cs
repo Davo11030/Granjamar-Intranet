@@ -164,7 +164,7 @@ public class DireccionesController : ControllerBase
         if (kilos > 0)
             return BadRequest(new { mensaje = $"No se puede dar de baja: la dirección todavía tiene {kilos:N2} kg en inventario." });
 
-        var usuarios = await _context.Usuarios.CountAsync(u => u.Activo && u.IdDireccion == id);
+        var usuarios = await _context.Usuarios.CountAsync(u => u.Activo && u.Locaciones.Any(l => l.IdDireccion == id));
         if (usuarios > 0)
             return BadRequest(new { mensaje = $"No se puede dar de baja: {usuarios} usuario(s) tienen esta dirección como su locación. Cámbiales la locación en Admin → Usuarios." });
 

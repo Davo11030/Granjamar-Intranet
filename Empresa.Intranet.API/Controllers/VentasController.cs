@@ -326,18 +326,17 @@ public class VentasController : ControllerBase
             System.Globalization.CultureInfo.InvariantCulture, out var tc) && tc > 0 ? tc : 20m;
     }
 
-    // Locación del usuario que registra (su dirección de Granjamar). Null = sin locación (puede vender de todas).
-    private async Task<Direccion?> LocacionUsuarioAsync()
-    {
-        var usuario = await _context.Usuarios.Include(u => u.Direccion)
-            .FirstOrDefaultAsync(u => u.Id == this.IdUsuarioActual());
-        return usuario?.Direccion is { Activo: true } d ? d : null;
-    }
+    // Locaciones del usuario actual (direcciones de Granjamar activas). Vacía = sin locaciones (puede usar todas).
+    private Task<List<Direccion>> LocacionesUsuarioAsync() =>
+        _context.UsuariosDireccion.Where(l => l.IdUsuario == this.IdUsuarioActual() && l.Direccion.Activo)
+            .Select(l => l.Direccion).OrderBy(d => d.DireccionTexto).ToListAsync();
 
-    // Quien tiene locación solo vende producto que esté en esa dirección.
-    private static string? ValidarLocacion(CrearVentaDto dto, Direccion? locacion) =>
-        locacion != null && dto.Detalles.Any(d => d.IdDireccion != locacion.Id)
-            ? $"Solo puedes vender producto de tu locación ({locacion.DireccionTexto})."
+    // Quien tiene locaciones solo vende producto que esté en alguna de ellas.
+    private static string? ValidarLocacion(CrearVentaDto dto, List<Direccion> locaciones) =>
+        locaciones.Count > 0 && dto.Detalles.Any(d => locaciones.All(l => l.Id != d.IdDireccion))
+            ? (locaciones.Count == 1
+                ? $"Solo puedes vender producto de tu locación ({locaciones[0].DireccionTexto})."
+                : $"Solo puedes vender producto de tus locaciones ({string.Join(", ", locaciones.Select(l => l.DireccionTexto))}).")
             : null;
 
     // Deja el cobro automático de una venta de contado igual a lo que falta por cobrar (total menos los abonos que
@@ -414,6 +413,10 @@ public class VentasController : ControllerBase
         // Con solo el permiso de corte de caja (sin "ver ventas") únicamente se ve la propia caja.
         if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "ver"))
             idUsuario = this.IdUsuarioActual();
+        // Quien tiene locaciones asignadas solo hace el corte de esas locaciones (todas las suyas o una de ellas).
+        var misLocaciones = (await LocacionesUsuarioAsync()).Select(d => d.Id).ToList();
+        if (misLocaciones.Count > 0 && idDireccion != null && !misLocaciones.Contains(idDireccion.Value))
+            return BadRequest(new { mensaje = "Solo puedes hacer el corte de tus locaciones" });
 
         var pagos = await _context.PagosVenta
             .Include(p => p.Usuario)
@@ -422,7 +425,9 @@ public class VentasController : ControllerBase
             .Include(p => p.Venta).ThenInclude(v => v.Direccion)
             .Where(p => p.Activo && p.Venta.Activo && p.Fecha >= desdeUtc && p.Fecha < hastaUtc
                      && (idUsuario == null || p.IdUsuario == idUsuario)
-                     && (idDireccion == null || p.Venta.IdDireccion == idDireccion))
+                     && (idDireccion == null || p.Venta.IdDireccion == idDireccion)
+                     && (idDireccion != null || misLocaciones.Count == 0
+                         || (p.Venta.IdDireccion != null && misLocaciones.Contains(p.Venta.IdDireccion.Value))))
             .OrderBy(p => p.Fecha).ThenBy(p => p.Id)
             .AsSplitQuery()
             .ToListAsync();
@@ -651,9 +656,9 @@ public class VentasController : ControllerBase
             return this.SinPermiso();
         var errorDetalles = ValidarDetallesVenta(dto) ?? await ValidarPreciosAsync(dto);
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
-        var locacion = await LocacionUsuarioAsync();
+        var locaciones = await LocacionesUsuarioAsync();
         var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;
-        var errorCobro = ValidarLocacion(dto, locacion);
+        var errorCobro = ValidarLocacion(dto, locaciones);
         if (errorCobro != null) return BadRequest(new { mensaje = errorCobro });
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("venta"));
@@ -723,7 +728,7 @@ public class VentasController : ControllerBase
             Descuento = dto.Descuento is > 0 ? dto.Descuento : null,
             EfectivoRecibido = dto.EfectivoRecibido,
             Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente entrega" : dto.Estado,
-            IdDireccion = locacion?.Id ?? dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault()
+            IdDireccion = dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault()
         };
 
         _context.Ventas.Add(venta);
@@ -752,9 +757,9 @@ public class VentasController : ControllerBase
             return this.SinPermiso();
         var errorDetalles = ValidarDetallesVenta(dto) ?? await ValidarPreciosAsync(dto);
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
-        var locacion = await LocacionUsuarioAsync();
+        var locaciones = await LocacionesUsuarioAsync();
         var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;
-        var errorCobro = ValidarLocacion(dto, locacion);
+        var errorCobro = ValidarLocacion(dto, locaciones);
         if (errorCobro != null) return BadRequest(new { mensaje = errorCobro });
         var venta = await _context.Ventas
             .Include(v => v.HistorialMovimiento)
@@ -833,7 +838,7 @@ public class VentasController : ControllerBase
         venta.Descuento = dto.Descuento is > 0 ? dto.Descuento : null;
         venta.EfectivoRecibido = dto.EfectivoRecibido;
         if (!string.IsNullOrWhiteSpace(dto.Estado)) venta.Estado = dto.Estado;
-        if (venta.IdDireccion == null) venta.IdDireccion = locacion?.Id ?? dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault();
+        if (venta.IdDireccion == null) venta.IdDireccion = dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault();
         // La venta sigue siendo del cajero que la cobró (así no se sale de su corte de caja); quién la
         // corrigió queda en la auditoría.
 
