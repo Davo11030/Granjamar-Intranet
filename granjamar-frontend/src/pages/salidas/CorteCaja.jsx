@@ -5,9 +5,11 @@ import Cargando from '../../components/Cargando'
 import { useAuth } from '../../context/AuthContext'
 import { getVentas } from '../../api/ventas'
 import { getUsuarios } from '../../api/usuarios'
-import { fechaHoy, formatearHora } from '../../utils/fecha'
+import { fechaHoy, formatearFecha, formatearHora } from '../../utils/fecha'
 import { avisar } from '../../utils/avisoCarga'
 
+// Folio de la nota de venta: el número de la venta a 6 dígitos (igual que en Ventas y en el PDF).
+const folioNota = (id) => String(id ?? '').padStart(6, '0')
 const money = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 const esAdmin = (puesto) => ['admin', 'administrador'].includes((puesto || '').toLowerCase())
 
@@ -15,7 +17,11 @@ export default function CorteCaja() {
   const { usuario } = useAuth()
   const admin = esAdmin(usuario?.puesto)
 
-  const [fecha, setFecha] = useState(fechaHoy())
+  // Por default el corte es de hoy; se puede elegir un rango de días (del … al …).
+  const [desde, setDesde] = useState(fechaHoy())
+  const [hasta, setHasta] = useState(fechaHoy())
+  const rangoInvalido = !desde || !hasta || desde > hasta
+  const variosDias = !rangoInvalido && desde !== hasta
   const [usuarios, setUsuarios] = useState([])
   const [idUsuario, setIdUsuario] = useState(admin ? '' : String(usuario?.id ?? ''))
   const [ventas, setVentas] = useState([])
@@ -26,14 +32,19 @@ export default function CorteCaja() {
   }, [admin])
 
   useEffect(() => {
+    if (rangoInvalido) {
+      setVentas([])
+      setCargando(false)
+      return
+    }
     setCargando(true)
-    const params = { desde: fecha, hasta: fecha }
+    const params = { desde, hasta }
     if (idUsuario) params.idUsuario = idUsuario
     getVentas(params)
       .then((r) => setVentas(r.data))
-      .catch(avisar('No se pudieron cargar las ventas del día'))
+      .catch(avisar('No se pudieron cargar las ventas'))
       .finally(() => setCargando(false))
-  }, [fecha, idUsuario])
+  }, [desde, hasta, idUsuario, rangoInvalido])
 
   const porFormaPago = useMemo(() => {
     const grupos = {}
@@ -62,14 +73,37 @@ export default function CorteCaja() {
       <div className="px-6 md:px-10">
         <div className="mb-6 flex flex-wrap items-end gap-4 rounded-xl bg-gray-50 p-4">
           <label className="text-xs text-gray-500">
-            Fecha
+            Del
             <input
               type="date"
               className="mt-1 block rounded border border-gray-300 px-3 py-1.5 text-sm outline-none"
-              value={fecha}
-              onChange={(e) => setFecha(e.target.value)}
+              value={desde}
+              onChange={(e) => {
+                setDesde(e.target.value)
+                // Si el inicio queda después del fin, el fin se mueve al mismo día.
+                if (e.target.value && hasta && e.target.value > hasta) setHasta(e.target.value)
+              }}
             />
           </label>
+          <label className="text-xs text-gray-500">
+            Al
+            <input
+              type="date"
+              className="mt-1 block rounded border border-gray-300 px-3 py-1.5 text-sm outline-none"
+              value={hasta}
+              min={desde || undefined}
+              onChange={(e) => setHasta(e.target.value)}
+            />
+          </label>
+          <button
+            className="gm-pill no-imprimir py-1.5"
+            onClick={() => {
+              setDesde(fechaHoy())
+              setHasta(fechaHoy())
+            }}
+          >
+            Hoy
+          </button>
           {admin && (
             <label className="text-xs text-gray-500">
               Cajero
@@ -91,6 +125,14 @@ export default function CorteCaja() {
             Imprimir
           </button>
         </div>
+
+        <p className="mb-4 text-sm font-semibold text-gray-600">
+          {rangoInvalido
+            ? 'Elige un rango válido: la fecha "Del" no puede ser posterior a la fecha "Al".'
+            : variosDias
+              ? `Corte del ${formatearFecha(desde + 'T12:00:00')} al ${formatearFecha(hasta + 'T12:00:00')}`
+              : `Corte del ${formatearFecha(desde + 'T12:00:00')}`}
+        </p>
 
         {cargando ? (
           <Cargando />
@@ -145,6 +187,8 @@ export default function CorteCaja() {
               <table className="gm-tabla">
                 <thead>
                   <tr>
+                    <th>Folio</th>
+                    {variosDias && <th>Fecha</th>}
                     <th>Hora</th>
                     <th>Cliente</th>
                     <th>Cajero</th>
@@ -155,6 +199,8 @@ export default function CorteCaja() {
                 <tbody>
                   {ventas.map((v) => (
                     <tr key={v.id}>
+                      <td className="font-mono text-sm">{folioNota(v.id)}</td>
+                      {variosDias && <td>{formatearFecha(v.fechaRegistro)}</td>}
                       <td>{formatearHora(v.fechaRegistro)}</td>
                       <td>{v.cliente || 'Público en general'}</td>
                       <td>{v.usuario || '—'}</td>
@@ -164,7 +210,7 @@ export default function CorteCaja() {
                   ))}
                   {ventas.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="text-center !py-8 text-gray-400">
+                      <td colSpan={variosDias ? 7 : 6} className="text-center !py-8 text-gray-400">
                         Sin ventas en este rango
                       </td>
                     </tr>
