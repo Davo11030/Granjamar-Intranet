@@ -413,7 +413,6 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         total,
         descuento: descuentoPct > 0 ? descuentoPct : null,
         efectivoRecibido: tipoPago === 'Efectivo' ? Number(efectivoRecibido || 0) : null,
-        tipoCambio: tipoPago === 'Dolares' ? tc : null,
         estado,
         detalles,
       }
@@ -919,23 +918,12 @@ export default function VentaForm({ modo, ventaEditar = null }) {
 
           {tipoPago === 'Dolares' && (
             <>
-              <label className="block">
-                <span className="mb-1 block text-sm font-semibold text-gray-700">Tipo de cambio (pesos por dólar)</span>
-                <div className="flex items-center rounded-xl px-4 py-2" style={{ backgroundColor: 'var(--color-campo-amarillo)' }}>
-                  <span className="mr-2 text-lg font-bold text-gray-500">$</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    inputMode="decimal"
-                    className="w-full bg-transparent text-right text-2xl font-bold outline-none"
-                    placeholder="20.00"
-                    value={tipoCambio}
-                    onChange={(e) => setTipoCambio(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && puedeCerrar && !guardando && confirmar()}
-                  />
-                </div>
-              </label>
+              <div className="flex items-center justify-between rounded-xl px-4 py-3" style={{ backgroundColor: 'var(--color-campo-amarillo)' }}>
+                <span className="text-sm font-semibold text-gray-700">Tipo de cambio</span>
+                <span className="text-2xl font-bold text-gray-700">
+                  {tc > 0 ? '$' + tc.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : '—'}
+                </span>
+              </div>
               <div className="flex items-center justify-between rounded-xl bg-green-100 px-4 py-3 text-green-700">
                 <span className="text-sm font-semibold">El cliente paga</span>
                 <span className="text-2xl font-extrabold">

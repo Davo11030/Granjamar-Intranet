@@ -50,7 +50,7 @@ export default function ModalPagoVenta({ venta, onCerrar, onRegistrado }) {
 
   const registrar = async () => {
     setError('')
-    if (enDolares && !(tc > 0)) return setError('Captura el tipo de cambio')
+    if (enDolares && !(tc > 0)) return setError('El administrador no ha fijado el tipo de cambio')
     if (!(importe > 0)) return setError('El importe del pago debe ser mayor a 0')
     if (importe > saldo + 0.01) return setError(`El pago no puede ser mayor a lo que falta (${dinero(saldo)})`)
     if (!fecha) return setError('Elige la fecha del pago')
@@ -60,7 +60,6 @@ export default function ModalPagoVenta({ venta, onCerrar, onRegistrado }) {
         formaPago: forma,
         monto: enDolares ? null : Number(monto),
         montoDolares: enDolares ? Number(dolares) : null,
-        tipoCambio: enDolares ? tc : null,
         fecha,
       })
       toast.exito(Number(data.saldo) > 0.005 ? `Abono registrado. Falta ${dinero(data.saldo)}` : 'Venta pagada por completo')
@@ -120,17 +119,12 @@ export default function ModalPagoVenta({ venta, onCerrar, onRegistrado }) {
                     autoFocus
                   />
                 </label>
-                <label className="block">
+                <div className="block">
                   <span className="text-sm font-semibold text-teal">Tipo de cambio</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    className="gm-input mt-1 text-right"
-                    value={tipoCambio}
-                    onChange={(e) => setTipoCambio(e.target.value)}
-                  />
-                </label>
+                  <p className="mt-1 rounded-lg bg-gray-100 px-3 py-2 text-right font-semibold text-gray-700">
+                    {tc > 0 ? '$' + tc.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : '—'}
+                  </p>
+                </div>
                 <p className="col-span-2 text-sm text-gray-600">
                   Equivale a <strong>{dinero(importe)}</strong>
                   {tc > 0 && (

@@ -317,10 +317,14 @@ public class VentasController : ControllerBase
         FormasCobro.FirstOrDefault(f => Normalizar(f) == Normalizar(formaPago))
         ?? (EsDolares(formaPago) ? "Dolares" : (formaPago ?? "").Trim());
 
-    private static string? ValidarTipoCambio(string? formaPago, decimal? tipoCambio) =>
-        EsDolares(formaPago) && (tipoCambio is null or <= 0 or >= 1000)
-            ? "Captura el tipo de cambio del dólar (pesos por dólar)"
-            : null;
+    // Tipo de cambio del dólar: lo fija el administrador (Admin → Documentos → Corte de caja); quien cobra no lo cambia.
+    private async Task<decimal> TipoCambioSistemaAsync()
+    {
+        var c = await HttpContext.RequestServices.GetRequiredService<ConfiguracionDocumentosService>()
+            .ObtenerAsync(ConfiguracionDocumentosService.CorteCaja);
+        return decimal.TryParse(c.GetValueOrDefault("TipoCambio"), System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out var tc) && tc > 0 ? tc : 20m;
+    }
 
     // Locación del usuario que registra (su dirección de Granjamar). Null = sin locación (puede vender de todas).
     private async Task<Direccion?> LocacionUsuarioAsync()
@@ -338,7 +342,7 @@ public class VentasController : ControllerBase
 
     // Deja el cobro automático de una venta de contado igual a lo que falta por cobrar (total menos los abonos que
     // tenga). Si la venta pasa a crédito / pendiente, el cobro automático se cancela; los abonos no se tocan.
-    private async Task<string?> SincronizarCobroContadoAsync(Venta venta, string? formaPago, decimal? tipoCambio, DateTime fecha)
+    private async Task<string?> SincronizarCobroContadoAsync(Venta venta, string? formaPago, DateTime fecha)
     {
         var pagos = await _context.PagosVenta.Where(p => p.IdVenta == venta.Id && p.Activo).ToListAsync();
         var auto = pagos.FirstOrDefault(p => p.DeContado);
@@ -351,6 +355,10 @@ public class VentasController : ControllerBase
             if (auto != null) auto.Activo = false;
             return null;
         }
+        // Una venta en dólares que se corrige conserva el tipo de cambio con que se cobró; una nueva toma el del sistema.
+        var tipoCambio = EsDolares(formaPago)
+            ? (auto is { FormaPago: "Dolares", TipoCambio: > 0 } ? auto.TipoCambio!.Value : await TipoCambioSistemaAsync())
+            : 0m;
         if (auto == null)
         {
             auto = new PagoVenta { IdVenta = venta.Id, Fecha = fecha, IdUsuario = this.IdUsuarioActual(), DeContado = true };
@@ -361,7 +369,7 @@ public class VentasController : ControllerBase
         if (EsDolares(formaPago))
         {
             auto.TipoCambio = tipoCambio;
-            auto.MontoDolares = Math.Round(monto / tipoCambio!.Value, 2);
+            auto.MontoDolares = Math.Round(monto / tipoCambio, 2);
         }
         else
         {
@@ -511,11 +519,12 @@ public class VentasController : ControllerBase
         if (forma == null) return BadRequest(new { mensaje = "Elige la forma de pago" });
 
         decimal monto;
+        decimal? tipoCambio = null;
         if (forma == "Dolares")
         {
-            if (dto.TipoCambio is null or <= 0 or >= 1000) return BadRequest(new { mensaje = "Captura el tipo de cambio del dólar" });
             if (dto.MontoDolares is null or <= 0) return BadRequest(new { mensaje = "Captura cuántos dólares pagó" });
-            monto = Math.Round(dto.MontoDolares.Value * dto.TipoCambio.Value, 2);
+            tipoCambio = await TipoCambioSistemaAsync();
+            monto = Math.Round(dto.MontoDolares.Value * tipoCambio.Value, 2);
         }
         else
         {
@@ -547,7 +556,7 @@ public class VentasController : ControllerBase
             FormaPago = forma,
             Monto = monto,
             MontoDolares = forma == "Dolares" ? dto.MontoDolares : null,
-            TipoCambio = forma == "Dolares" ? dto.TipoCambio : null,
+            TipoCambio = tipoCambio,
             DeContado = false
         };
         _context.PagosVenta.Add(pago);
@@ -644,7 +653,7 @@ public class VentasController : ControllerBase
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
         var locacion = await LocacionUsuarioAsync();
         var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;
-        var errorCobro = ValidarLocacion(dto, locacion) ?? ValidarTipoCambio(formaPago, dto.TipoCambio);
+        var errorCobro = ValidarLocacion(dto, locacion);
         if (errorCobro != null) return BadRequest(new { mensaje = errorCobro });
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("venta"));
@@ -721,7 +730,7 @@ public class VentasController : ControllerBase
         await _context.SaveChangesAsync();
 
         // Venta de contado: su cobro entra al corte de caja de hoy. A crédito / pendiente: hasta que se registre su pago.
-        await SincronizarCobroContadoAsync(venta, formaPago, dto.TipoCambio, historial.FechaRegistro);
+        await SincronizarCobroContadoAsync(venta, formaPago, historial.FechaRegistro);
         await _context.SaveChangesAsync();
 
         // Producto de una empresa en consignación → solicitud de compra para esa empresa.
@@ -745,7 +754,7 @@ public class VentasController : ControllerBase
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
         var locacion = await LocacionUsuarioAsync();
         var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;
-        var errorCobro = ValidarLocacion(dto, locacion) ?? ValidarTipoCambio(formaPago, dto.TipoCambio);
+        var errorCobro = ValidarLocacion(dto, locacion);
         if (errorCobro != null) return BadRequest(new { mensaje = errorCobro });
         var venta = await _context.Ventas
             .Include(v => v.HistorialMovimiento)
@@ -829,7 +838,7 @@ public class VentasController : ControllerBase
         // corrigió queda en la auditoría.
 
         // El cobro de contado se ajusta al nuevo total / forma de pago (conserva su fecha y su factura).
-        var errorPagos = await SincronizarCobroContadoAsync(venta, formaPago, dto.TipoCambio, DateTime.UtcNow);
+        var errorPagos = await SincronizarCobroContadoAsync(venta, formaPago, DateTime.UtcNow);
         if (errorPagos != null) return BadRequest(new { mensaje = errorPagos });
 
         await _context.SaveChangesAsync();

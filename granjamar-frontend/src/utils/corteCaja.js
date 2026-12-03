@@ -1,4 +1,6 @@
 import { diaLocal } from './fecha'
+import plantillaUrl from '../assets/formato-corte-caja.xlsx?url'
+import logoUrl from '../assets/logo-granjamar.png'
 
 // Corte de caja con el formato de depósitos a bancos: un renglón por cobro (venta de contado o pago/abono de un
 // crédito) con su tipo de pago, factura, remisión, CTA, dólares, parcial, depósito y saldo acumulado. Lo usan la
@@ -89,204 +91,396 @@ export function armarCorte(cobros, anticipos = 0) {
   }
 }
 
+
+const redondo = (n) => Math.round(Number(n || 0) * 100) / 100
 const miles = (n, dec = 2) =>
-  n == null || n === '' ? '' : Number(n).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec })
-const pesos = (n) => (n == null ? '' : `$ ${miles(n)}`)
-
-// Renglones del recuadro de abajo (TOTAL VENTAS Y COBRANZA … DIFERENCIA).
-export const resumenCorte = (corte) => [
-  ['TOTAL VENTAS Y COBRANZA', corte.totales.total, true],
-  ['DEPÓSITO EN EFECTIVO', corte.totales.EFE],
-  ['CHEQUES', corte.totales.CH],
-  ['TARJETA DE CRÉDITO', corte.totales.TC],
-  ['TARJETA DE DÉBITO', corte.totales.TD],
-  ['TRANSFERENCIAS (SPEI)', corte.totales.SPEI],
-  [`DÓLARES${corte.totales.dolares ? ` (US$ ${miles(corte.totales.dolares)})` : ''}`, corte.totales.DLS],
-  ...(corte.totales.OTRO ? [['OTRAS FORMAS DE PAGO', corte.totales.OTRO]] : []),
-  ['ANTICIPOS ANTERIORES', corte.anticipos ? -corte.anticipos : 0],
-  ['TOTAL DEPÓSITOS', corte.totalDepositos, true],
-  ['DIFERENCIA', corte.diferencia, true],
-]
-
-// Totales de arriba a la derecha (Efectivo, Cheques, TC, TD, SPEI, Dólares).
-export const totalesArriba = (corte) => [
-  ['Efectivo', corte.totales.EFE],
-  ['Cheques', corte.totales.CH],
-  ['TC', corte.totales.TC],
-  ['TD', corte.totales.TD],
-  ['Spei', corte.totales.SPEI],
-  ['Dólares', corte.totales.DLS],
-  ...(corte.totales.OTRO ? [['Otros', corte.totales.OTRO]] : []),
-]
+  Number(n).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec })
 
 export const nombreArchivoCorte = (info) =>
   `Corte de caja ${info.desde === info.hasta ? info.desde : `${info.desde} al ${info.hasta}`}${info.sucursal ? ` - ${info.sucursal}` : ''}`
     .replace(/[\\/:*?"<>|]/g, '')
     .trim()
 
-// ── PDF ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// Carta horizontal. info = { titulo, sucursal, desde, hasta, supervisor, tipoCambio }.
-// Columnas: fecha, cliente, CH, EFE, TC, TD, SPEI, serie fac., factura, serie rem., remisión, CTA, dólares, parcial,
-// depósito, saldo.
-const ANCHOS = [46, 160, 19, 19, 19, 19, 23, 30, 46, 30, 46, 38, 54, 62, 70, 83]
+// ── Documento: Excel, PDF e impresión ───────────────────────────────────────────────────────────────────────────────
+// Se llena el formato de depósitos a bancos (src/assets/formato-corte-caja.xlsx, hecho a partir de
+// "FORMATO DEP BANCOS.xlsx") celda por celda. El PDF y la impresión dibujan esa misma hoja ya llena, así los tres
+// documentos son idénticos al formato. info = { titulo, sucursal, desde, hasta, supervisor, tipoCambio }.
+
+const PRIMERA = 15 // primer renglón de cobros del formato
+const RENGLONES = 15 // renglones de cobros que trae el formato (15 al 29); si hay más cobros se insertan
+const FMT_PESOS = '_-$* #,##0.00_-;"-$"* #,##0.00_-;_-$* -??_-;_-@_-'
+const FMT_DLS = '"US$"#,##0.00'
+const COLUMNA_TIPO = { CH: 'G', EFE: 'H', TC: 'I', TD: 'J', SPEI: 'K' }
+// Logo a la derecha del título, como en el corte impreso. col/row empiezan en 0 y aceptan fracción; ext en pixeles.
+const LOGO = { col: 14.4, row: 1.15, width: 85, height: 76 }
+
+const colNum = (l) => [...l].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
+const colLetra = (n) => {
+  let s = ''
+  while (n > 0) {
+    const m = (n - 1) % 26
+    s = String.fromCharCode(65 + m) + s
+    n = Math.floor((n - 1) / 26)
+  }
+  return s
+}
+const leerRango = (txt) => {
+  const [a, b = a] = txt.split(':')
+  const p = (x) => {
+    const m = /^([A-Z]+)(\d+)$/.exec(x)
+    return [colNum(m[1]), Number(m[2])]
+  }
+  const [l, t] = p(a)
+  const [r, b2] = p(b)
+  return { t, l, b: b2, r }
+}
+const textoRango = ({ t, l, b, r }) => `${colLetra(l)}${t}:${colLetra(r)}${b}`
+
+// "2026-11-30" (o fecha con hora de la API) → fecha de Excel (sin hora).
+const fechaExcel = (f) => {
+  const dia = /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : diaLocal(f)
+  const [a, m, d] = dia.split('-').map(Number)
+  return new Date(Date.UTC(a, m - 1, d))
+}
+// Folios y cuentas solo con dígitos van como número (como en el formato); lo demás como texto.
+const numeroOTexto = (s) => {
+  const t = String(s ?? '').trim()
+  if (!t) return null
+  return /^[1-9]\d{0,14}$/.test(t) ? Number(t) : t
+}
+const leerComoDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(r.result)
+    r.onerror = reject
+    r.readAsDataURL(blob)
+  })
+
+// Un estilo nuevo por celda: las celdas del formato comparten objetos de estilo y no se deben tocar entre sí.
+const poner = (ws, dir, valor, estilo) => {
+  const c = ws.getCell(dir)
+  if (estilo) c.style = { ...c.style, ...estilo }
+  c.value = valor
+  return c
+}
+
+// Inserta renglones de cobros antes del renglón de total, recorriendo las celdas combinadas de abajo.
+function insertarRenglones(ws, extra) {
+  const ultimo = PRIMERA + RENGLONES - 1
+  const abajo = ws.model.merges.map(leerRango).filter((m) => m.t > ultimo)
+  abajo.forEach((m) => ws.unMergeCells(textoRango(m)))
+  ws.duplicateRow(ultimo, extra, true)
+  abajo.forEach((m) => ws.mergeCells(textoRango({ ...m, t: m.t + extra, b: m.b + extra })))
+}
+
+async function llenarFormato(corte, info) {
+  const { default: ExcelJS } = await import('exceljs')
+  const [plantilla, logo] = await Promise.all([
+    fetch(plantillaUrl).then((r) => {
+      if (!r.ok) throw new Error('No se pudo cargar el formato del corte')
+      return r.arrayBuffer()
+    }),
+    fetch(logoUrl)
+      .then((r) => r.blob())
+      .then(leerComoDataUrl)
+      .catch(() => null),
+  ])
+  const libro = new ExcelJS.Workbook()
+  await libro.xlsx.load(plantilla)
+  const ws = libro.worksheets[0]
+  ws.name = 'Corte de caja'
+
+  const extra = Math.max(0, corte.filas.length - RENGLONES)
+  if (extra) insertarRenglones(ws, extra)
+  const ultimo = PRIMERA + RENGLONES + extra - 1
+  const filaTotal = ultimo + 1
+  for (let r = PRIMERA; r <= filaTotal; r++) {
+    ws.getRow(r).height = 15
+    if (!ws.getCell(`C${r}`).isMerged) ws.mergeCells(`C${r}:F${r}`)
+    if (!ws.getCell(`Q${r}`).isMerged) ws.mergeCells(`Q${r}:R${r}`)
+  }
+
+  // Encabezado
+  const t = corte.totales
+  ws.getCell('D2').value = info.titulo || 'GRANJAMAR'
+  ws.getCell('C3').value = info.sucursal || null
+  ws.getCell('C6').value = info.supervisor || null
+  ws.getCell('T3').value =
+    info.desde === info.hasta ? fechaExcel(info.desde) : `${fechaCorta(info.desde)} al ${fechaCorta(info.hasta)}`
+  const arriba = [t.EFE, t.CH, t.TC, t.TD, t.SPEI, t.DLS].map(redondo)
+  arriba.forEach((v, i) => (ws.getCell(`T${6 + i}`).value = v))
+  poner(ws, 'U11', { formula: 'SUM(T6:T11)', result: redondo(arriba.reduce((a, b) => a + b, 0)) }, { numFmt: FMT_PESOS })
+  ws.getCell('R14').value = Number(info.tipoCambio || 0)
+
+  // Un renglón por cobro (o por factura, cuando un depósito cubre varias)
+  const fuenteDolares = { ...ws.getCell(`Q${PRIMERA}`).font }
+  corte.filas.forEach((f, i) => {
+    const r = PRIMERA + i
+    ws.getCell(`B${r}`).value = fechaExcel(f.fecha)
+    ws.getCell(`C${r}`).value = String(f.cliente || '').toUpperCase()
+    if (COLUMNA_TIPO[f.tipo]) ws.getCell(`${COLUMNA_TIPO[f.tipo]}${r}`).value = '•'
+    ws.getCell(`L${r}`).value = f.serieFactura || null
+    ws.getCell(`M${r}`).value = numeroOTexto(f.factura)
+    ws.getCell(`N${r}`).value = f.serieRemision || null
+    ws.getCell(`O${r}`).value = numeroOTexto(f.remision)
+    ws.getCell(`P${r}`).value = numeroOTexto(f.cuenta)
+    if (f.dolares != null) poner(ws, `Q${r}`, redondo(f.dolares), { numFmt: FMT_DLS, font: fuenteDolares })
+    if (f.parcial != null) ws.getCell(`S${r}`).value = redondo(f.parcial)
+    if (f.deposito != null) ws.getCell(`T${r}`).value = redondo(f.deposito)
+  })
+  // Saldo acumulado en todos los renglones (también los vacíos, como en el formato) y total abajo.
+  let saldo = 0
+  for (let r = PRIMERA; r <= ultimo; r++) {
+    saldo = redondo(saldo + Number(corte.filas[r - PRIMERA]?.deposito || 0))
+    ws.getCell(`U${r}`).value = { formula: r === PRIMERA ? `T${r}` : `U${r - 1}+T${r}`, result: saldo }
+  }
+  ws.getCell(`U${filaTotal}`).value = { formula: `U${ultimo}`, result: saldo }
+
+  // Recuadro informativo de abajo
+  const fila = (texto) => {
+    for (let r = filaTotal + 1; r <= ws.rowCount; r++) if (normal(ws.getCell(`D${r}`).value).startsWith(texto)) return r
+    throw new Error(`El formato del corte no tiene el renglón "${texto}"`)
+  }
+  const R = {
+    ventas: fila('total ventas'),
+    efe: fila('deposito en efectivo'),
+    ch: fila('cheques'),
+    tc: fila('tarjeta de credito'),
+    td: fila('tarjeta de debito'),
+    spei: fila('transferencias'),
+    dls: fila('dolares'),
+    ant: fila('anticipos'),
+    dep: fila('total depositos'),
+    dif: fila('diferencia'),
+  }
+  const pesos = (dir, valor) => poner(ws, dir, valor, { numFmt: FMT_PESOS })
+  pesos(`P${R.ventas}`, { formula: `U${filaTotal}`, result: saldo })
+  ;['efe', 'ch', 'tc', 'td', 'spei', 'dls'].forEach((k, i) => pesos(`P${R[k]}`, { formula: `T${6 + i}`, result: arriba[i] }))
+  pesos(`P${R.ant}`, redondo(corte.anticipos))
+  const depositos = redondo(arriba.reduce((a, b) => a + b, 0) - redondo(corte.anticipos))
+  pesos(`P${R.dep}`, {
+    formula: `P${R.efe}+P${R.ch}+P${R.tc}+P${R.td}+P${R.spei}+P${R.dls}-P${R.ant}`,
+    result: depositos,
+  })
+  pesos(`P${R.dif}`, { formula: `P${R.dep}-P${R.ventas}`, result: redondo(depositos - saldo) })
+
+  if (logo) {
+    const id = libro.addImage({ base64: logo, extension: 'png' })
+    ws.addImage(id, { tl: { col: LOGO.col, row: LOGO.row }, ext: { width: LOGO.width, height: LOGO.height } })
+  }
+  libro.calcProperties = { ...libro.calcProperties, fullCalcOnLoad: true }
+  ws.pageSetup = {
+    ...ws.pageSetup,
+    paperSize: 1,
+    orientation: 'portrait',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    horizontalCentered: true,
+    printArea: `A1:V${R.dif}`,
+  }
+  return { libro, ws, ultimaFila: R.dif, logo }
+}
+
+export async function descargarCorteExcel(corte, info) {
+  const { libro } = await llenarFormato(corte, info)
+  const buffer = await libro.xlsx.writeBuffer()
+  const nombre = `${nombreArchivoCorte(info)}.xlsx`
+  const url = URL.createObjectURL(
+    new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+  )
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nombre
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+  return nombre
+}
+
+// ── PDF: dibuja la hoja llena tal como se imprime en Excel (carta vertical, una hoja de ancho) ─────────────────────
+const anchoPx = (w) => (w == null ? 64 : w < 1 ? Math.round(w * 12) : Math.round(w * 7 + 5))
+const colorDe = (c, porDefecto) => {
+  if (!c) return porDefecto
+  if (c.argb) {
+    const h = c.argb.slice(-6)
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))
+  }
+  // Colores del tema del formato: 0 blanco, 1 negro, 3 azul (con tinte 0.8 es el azul claro de los encabezados).
+  if (c.theme === 0) return [255, 255, 255]
+  if (c.theme === 1) return [0, 0, 0]
+  if (c.theme === 3) return c.tint > 0.5 ? [184, 213, 240] : [14, 40, 65]
+  return porDefecto
+}
+const valorDe = (v) => {
+  if (v && typeof v === 'object' && !(v instanceof Date)) {
+    if ('result' in v || 'formula' in v) return v.result ?? 0 // ExcelJS no guarda el resultado cuando es 0
+    if (v.richText) return v.richText.map((x) => x.text).join('')
+  }
+  return v
+}
+// Texto como lo muestra Excel con el formato de número de la celda.
+function mostrar(valor, fmt = '') {
+  const v = valorDe(valor)
+  if (v == null || v === '') return null
+  if (v instanceof Date) return { texto: fechaCorta(v.toISOString().slice(0, 10)) }
+  if (typeof v === 'number') {
+    if (fmt.includes('$*')) return { pesos: true, texto: Math.abs(v) < 0.005 ? '-' : (v < 0 ? '-' : '') + miles(Math.abs(v)) }
+    if (fmt.includes('US$')) return { texto: 'US$' + miles(v), numero: true }
+    if (fmt === '0.0000') return { texto: v.toFixed(4), numero: true }
+    if (/0\.00/.test(fmt)) return { texto: miles(v), numero: true }
+    return { texto: String(v), numero: true }
+  }
+  return { texto: String(v) }
+}
 
 async function construirPdf(corte, info) {
+  const { ws, ultimaFila, logo } = await llenarFormato(corte, info)
   const { jsPDF } = await import('jspdf')
-  const { default: logoUrl } = await import('../assets/logo-granjamar.png')
-  const logo = await new Promise((resolve) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = logoUrl
-  })
-  const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'landscape' })
+  const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' })
   const ANCHO = doc.internal.pageSize.getWidth()
   const ALTO = doc.internal.pageSize.getHeight()
-  const X0 = (ANCHO - ANCHOS.reduce((a, b) => a + b, 0)) / 2
-  const xs = ANCHOS.reduce((acc, w) => [...acc, acc[acc.length - 1] + w], [X0])
-  const RENGLON = 13
+  const MARGEN = 0.315 * 72
+  const NC = 22 // A … V
+  const anchos = Array.from({ length: NC }, (_, i) => anchoPx(ws.getColumn(i + 1).width) * 0.75)
+  const esc = Math.min(1, (ANCHO - 2 * MARGEN) / anchos.reduce((a, b) => a + b, 0))
+  const xs = [null, (ANCHO - anchos.reduce((a, b) => a + b, 0) * esc) / 2]
+  for (let c = 1; c <= NC; c++) xs[c + 1] = xs[c] + anchos[c - 1] * esc
+  const alto = (r) => (ws.getRow(r).height || 15) * esc
 
-  const texto = (t, x, y, { size = 7, bold = false, align = 'left', color = [0, 0, 0], max } = {}) => {
-    const v = t == null ? '' : String(t)
-    if (!v) return
-    doc.setFont('helvetica', bold ? 'bold' : 'normal')
-    let tam = size
-    doc.setFontSize(tam)
-    while (max && tam > 4.5 && doc.getTextWidth(v) > max) doc.setFontSize((tam -= 0.25))
-    doc.setTextColor(...color)
-    doc.text(v, x, y, { align })
-  }
-  const caja = (x, y, w, h, relleno) => {
-    doc.setDrawColor(0)
-    doc.setLineWidth(0.5)
-    if (relleno) {
-      doc.setFillColor(...relleno)
-      doc.rect(x, y, w, h, 'FD')
-    } else doc.rect(x, y, w, h)
-  }
-  const celda = (i, y, valor, opciones = {}) => {
-    const w = ANCHOS[i]
-    const { align = 'left' } = opciones
-    const x = align === 'right' ? xs[i] + w - 2.5 : align === 'center' ? xs[i] + w / 2 : xs[i] + 2.5
-    texto(valor, x, y + RENGLON - 3.8, { max: w - 4, ...opciones })
-  }
-
-  const fechaTitulo =
-    info.desde === info.hasta ? fechaCorta(info.desde) : `${fechaCorta(info.desde)} al ${fechaCorta(info.hasta)}`
-
-  const encabezadoTabla = (y) => {
-    const GRIS = [230, 230, 230]
-    const alto = RENGLON * 2
-    // Celdas que ocupan los dos renglones del encabezado.
-    const dobles = [
-      [0, 0, 'FECHA'],
-      [1, 1, 'CLIENTE'],
-      [7, 8, 'FACTURA'],
-      [9, 10, 'REMISIÓN'],
-      [11, 11, 'CTA'],
-      [13, 13, 'PARCIAL'],
-      [14, 14, 'DEPÓSITO'],
-      [15, 15, 'SALDO'],
-    ]
-    for (const [a, b, t] of dobles) {
-      caja(xs[a], y, xs[b + 1] - xs[a], alto, GRIS)
-      texto(t, (xs[a] + xs[b + 1]) / 2, y + alto / 2 + 2.5, { size: 7, bold: true, align: 'center' })
+  // Renglones por página
+  const ys = []
+  const pagina = []
+  let y = MARGEN
+  let p = 0
+  for (let r = 1; r <= ultimaFila; r++) {
+    if (y + alto(r) > ALTO - MARGEN && r > 1) {
+      p++
+      y = MARGEN
     }
-    caja(xs[2], y, xs[7] - xs[2], RENGLON, GRIS)
-    texto('TIPO DE PAGO', (xs[2] + xs[7]) / 2, y + RENGLON - 3.8, { size: 6.5, bold: true, align: 'center' })
-    TIPOS.forEach((t, k) => {
-      caja(xs[2 + k], y + RENGLON, ANCHOS[2 + k], RENGLON, GRIS)
-      texto(t.clave, xs[2 + k] + ANCHOS[2 + k] / 2, y + 2 * RENGLON - 3.8, { size: 5.5, bold: true, align: 'center' })
-    })
-    caja(xs[12], y, ANCHOS[12], RENGLON, GRIS)
-    texto('DÓLARES', xs[12] + ANCHOS[12] / 2, y + RENGLON - 3.8, { size: 6.5, bold: true, align: 'center' })
-    caja(xs[12], y + RENGLON, ANCHOS[12], RENGLON, GRIS)
-    texto(`TC ${info.tipoCambio ? Number(info.tipoCambio).toFixed(4) : ''}`, xs[12] + ANCHOS[12] / 2, y + 2 * RENGLON - 3.8, {
-      size: 6,
-      bold: true,
-      align: 'center',
-    })
-    return y + alto
+    ys[r] = y
+    pagina[r] = p
+    y += alto(r)
   }
 
-  // Encabezado de la primera hoja: título, sucursal, fecha, supervisor y totales por forma de pago.
-  let y = 30
-  if (logo) doc.addImage(logo, 'PNG', ANCHO / 2 + 70, 18, 50, 45)
-  texto(info.titulo || 'GRANJAMAR', ANCHO / 2, 40, { size: 15, bold: true, align: 'center' })
-  texto('Sucursal:', X0, 48, { size: 9, bold: true })
-  texto(info.sucursal || '', X0 + 48, 48, { size: 9 })
-  doc.setLineWidth(0.5)
-  doc.line(X0 + 46, 50, X0 + 260, 50)
-  texto('Supervisor:', X0, 72, { size: 9, bold: true })
-  texto(info.supervisor || '', X0 + 56, 72, { size: 9 })
-  doc.line(X0 + 54, 74, X0 + 260, 74)
-  const xDer = xs[16]
-  texto('Fecha:', xDer - 158, 30, { size: 9, bold: true })
-  texto(fechaTitulo, xDer - 120, 30, { size: 9 })
-  doc.line(xDer - 122, 32, xDer, 32)
-  texto('(dd/mm/aaaa)', xDer - 61, 40, { size: 6, align: 'center', color: [90, 90, 90] })
-  const arriba = totalesArriba(corte)
-  arriba.forEach(([rotulo, valor], k) => {
-    const yy = 54 + k * 10.5
-    texto(`${rotulo}:`, xDer - 160, yy, { size: 7.5, align: 'right' })
-    texto(pesos(valor), xDer - 75, yy, { size: 7.5, align: 'right' })
-  })
-  texto(pesos(corte.totales.total), xDer, 54 + (arriba.length - 1) * 10.5, { size: 8.5, bold: true, align: 'right' })
-  y = 54 + arriba.length * 10.5 + 6
+  // Celdas combinadas
+  const combinada = {}
+  for (const m of ws.model.merges.map(leerRango))
+    for (let r = m.t; r <= m.b; r++) for (let c = m.l; c <= m.r; c++) combinada[`${r},${c}`] = m
+  const caja = (r, c) => {
+    const m = combinada[`${r},${c}`]
+    if (!m) return { x: xs[c], y: ys[r], w: xs[c + 1] - xs[c], h: alto(r) }
+    let h = 0
+    for (let k = m.t; k <= Math.min(m.b, ultimaFila) && pagina[k] === pagina[m.t]; k++) h += alto(k)
+    return { x: xs[m.l], y: ys[m.t], w: xs[m.r + 1] - xs[m.l], h }
+  }
+  const esPrincipal = (r, c) => {
+    const m = combinada[`${r},${c}`]
+    return !m || (m.t === r && m.l === c)
+  }
 
-  y = encabezadoTabla(y)
-  const filas = corte.filas.length ? corte.filas : [null]
-  for (const f of filas) {
-    if (y + RENGLON > ALTO - 30) {
-      doc.addPage()
-      y = encabezadoTabla(30)
-    }
-    ANCHOS.forEach((w, i) => caja(xs[i], y, w, RENGLON))
-    if (f) {
-      celda(0, y, fechaCorta(f.fecha))
-      celda(1, y, (f.cliente || '').toUpperCase())
-      const k = TIPOS.findIndex((t) => t.clave === f.tipo)
-      if (k >= 0) {
-        doc.setFillColor(0, 0, 0)
-        doc.circle(xs[2 + k] + ANCHOS[2 + k] / 2, y + RENGLON / 2, 1.6, 'F')
+  const linea = (x1, y1, x2, y2, lado) => {
+    const estilo = lado.style
+    doc.setDrawColor(...colorDe(lado.color, [0, 0, 0]))
+    doc.setLineDashPattern(estilo === 'dotted' || estilo === 'hair' ? [0.6, 0.8] : estilo?.startsWith('dash') ? [2, 1] : [], 0)
+    doc.setLineWidth({ hair: 0.3, thin: 0.45, medium: 1.1, thick: 1.6, double: 0.35 }[estilo] ?? 0.45)
+    doc.line(x1, y1, x2, y2)
+  }
+
+  const paginas = Math.max(...pagina.slice(1))
+  for (let pg = 0; pg <= paginas; pg++) {
+    if (pg > 0) doc.addPage()
+    const filas = []
+    for (let r = 1; r <= ultimaFila; r++) if (pagina[r] === pg) filas.push(r)
+
+    // 1) Rellenos
+    for (const r of filas)
+      for (let c = 1; c <= NC; c++) {
+        if (!esPrincipal(r, c)) continue
+        const f = ws.getCell(r, c).fill
+        if (f?.type !== 'pattern' || f.pattern !== 'solid') continue
+        const color = colorDe(f.fgColor, null)
+        if (!color || color.every((x) => x === 255)) continue
+        const b = caja(r, c)
+        doc.setFillColor(...color)
+        doc.rect(b.x, b.y, b.w, b.h, 'F')
       }
-      celda(7, y, f.serieFactura, { size: 6, bold: true, align: 'center' })
-      celda(8, y, f.factura, { bold: true, align: 'center' })
-      celda(9, y, f.serieRemision, { size: 6, bold: true, align: 'center' })
-      celda(10, y, f.remision, { bold: true, align: 'center' })
-      celda(11, y, f.cuenta, { bold: true, align: 'center' })
-      if (f.dolares != null) celda(12, y, `US$ ${miles(f.dolares)}`, { align: 'right' })
-      if (f.parcial != null) celda(13, y, pesos(f.parcial), { align: 'right' })
-      if (f.deposito != null) celda(14, y, pesos(f.deposito), { bold: true, align: 'right' })
-      celda(15, y, pesos(f.saldo), { align: 'right', color: [60, 60, 60] })
-    } else {
-      celda(1, y, 'Sin cobros en este rango', { color: [120, 120, 120] })
-    }
-    y += RENGLON
-  }
-  // Total al pie del saldo.
-  caja(xs[15], y, ANCHOS[15], RENGLON)
-  celda(15, y, pesos(corte.totales.total), { bold: true, align: 'right' })
-  y += RENGLON + 16
 
-  // Recuadro informativo.
-  const resumen = resumenCorte(corte)
-  const altoResumen = 12 + resumen.length * 14
-  if (y + altoResumen > ALTO - 24) {
-    doc.addPage()
-    y = 36
+    // 2) Texto
+    for (const r of filas)
+      for (let c = 1; c <= NC; c++) {
+        if (!esPrincipal(r, c)) continue
+        const celda = ws.getCell(r, c)
+        const v = mostrar(celda.value, celda.numFmt || '')
+        if (!v) continue
+        const b = caja(r, c)
+        const fuente = celda.font || {}
+        let tam = (fuente.size || 11) * esc
+        doc.setFont('helvetica', fuente.bold ? 'bold' : 'normal')
+        doc.setFontSize(tam)
+        doc.setTextColor(...colorDe(fuente.color, [0, 0, 0]))
+        const al = celda.alignment || {}
+        const vert = al.vertical || 'bottom'
+        const base = () =>
+          vert === 'top' ? b.y + tam * 0.9 : vert === 'middle' || vert === 'center' ? b.y + b.h / 2 + tam * 0.35 : b.y + b.h - tam * 0.25
+        const pad = 2 * esc
+        if (v.texto === '•') {
+          doc.setFillColor(0, 0, 0)
+          doc.circle(b.x + b.w / 2, b.y + b.h / 2, Math.max(0.8, tam * 0.13), 'F')
+          continue
+        }
+        let horiz = al.horizontal
+        if (!horiz || horiz === 'general') horiz = v.numero || v.pesos ? 'right' : 'left'
+        // Disponible: el texto alineado a la izquierda se sale a las celdas vacías de la derecha (como en Excel).
+        let disponible = b.w - 2 * pad
+        if (horiz === 'left' && !combinada[`${r},${c}`] && !v.pesos)
+          for (let k = c + 1; k <= NC && !combinada[`${r},${k}`] && valorDe(ws.getCell(r, k).value) == null; k++)
+            disponible += xs[k + 1] - xs[k]
+        if (v.pesos) disponible -= doc.getTextWidth('$ ')
+        while (doc.getTextWidth(v.texto) > disponible && tam > 3) doc.setFontSize((tam -= 0.2))
+        const yb = base()
+        if (v.pesos) {
+          doc.text('$', b.x + pad, yb)
+          doc.text(v.texto, b.x + b.w - pad - (v.texto === '-' ? doc.getTextWidth('00') : 0), yb, { align: 'right' })
+        } else if (horiz === 'center' || horiz === 'centerContinuous' || horiz === 'fill' || horiz === 'justify')
+          doc.text(v.texto, b.x + b.w / 2, yb, { align: 'center' })
+        else if (horiz === 'right') doc.text(v.texto, b.x + b.w - pad, yb, { align: 'right' })
+        else doc.text(v.texto, b.x + pad, yb)
+      }
+
+    // 3) Bordes (sin las líneas internas de las celdas combinadas)
+    for (const r of filas)
+      for (let c = 1; c <= NC; c++) {
+        const borde = ws.getCell(r, c).border
+        if (!borde) continue
+        const m = combinada[`${r},${c}`]
+        const x1 = xs[c]
+        const x2 = xs[c + 1]
+        const y1 = ys[r]
+        const y2 = ys[r] + alto(r)
+        const d = 1.1 * esc + 0.4
+        const lados = [
+          ['top', !m || r === m.t, (o) => [x1, y1 + o, x2, y1 + o]],
+          ['bottom', !m || r === m.b, (o) => [x1, y2 - o, x2, y2 - o]],
+          ['left', !m || c === m.l, (o) => [x1 + o, y1, x1 + o, y2]],
+          ['right', !m || c === m.r, (o) => [x2 - o, y1, x2 - o, y2]],
+        ]
+        for (const [nombre, exterior, coords] of lados) {
+          const lado = borde[nombre]
+          if (!lado?.style || !exterior) continue
+          linea(...coords(0), lado)
+          if (lado.style === 'double') linea(...coords(d), lado)
+        }
+      }
+
+    if (pg === 0 && logo) {
+      const cx = (col) => xs[Math.floor(col) + 1] + (col % 1) * anchos[Math.floor(col)] * esc
+      const ry = (row) => ys[Math.floor(row) + 1] + (row % 1) * alto(Math.floor(row) + 1)
+      doc.addImage(logo, 'PNG', cx(LOGO.col), ry(LOGO.row), LOGO.width * 0.75 * esc, LOGO.height * 0.75 * esc)
+    }
   }
-  const xr = X0 + 150
-  const wr = 420
-  texto('NOTA: ESTE RECUADRO ES SOLO INFORMATIVO, NO LLENAR POR FAVOR!', xr, y, { size: 7, bold: true })
-  y += 4
-  resumen.forEach(([rotulo, valor, negrita]) => {
-    caja(xr, y, wr - 140, 14, negrita ? [235, 235, 235] : null)
-    caja(xr + wr - 140, y, 140, 14, negrita ? [235, 235, 235] : null)
-    texto(rotulo, xr + 4, y + 10, { size: 7.5, bold: !!negrita })
-    texto(pesos(valor), xr + wr - 4, y + 10, { size: 7.5, bold: !!negrita, align: 'right' })
-    y += 14
-  })
+  doc.setLineDashPattern([], 0)
   return doc
 }
 
@@ -313,173 +507,4 @@ export async function imprimirCorte(corte, info) {
     }, 60000)
   }
   document.body.appendChild(marco)
-}
-
-// ── Excel ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-export async function descargarCorteExcel(corte, info) {
-  const { default: ExcelJS } = await import('exceljs')
-  const libro = new ExcelJS.Workbook()
-  const ws = libro.addWorksheet('Corte de caja', {
-    pageSetup: {
-      paperSize: 1,
-      orientation: 'landscape',
-      fitToPage: true,
-      fitToWidth: 1,
-      fitToHeight: 0,
-      margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
-    },
-    views: [{ showGridLines: false }],
-  })
-  const anchos = [11, 38, 5, 5, 5, 5, 6, 7, 10, 7, 10, 9, 13, 14, 15, 16]
-  anchos.forEach((w, i) => (ws.getColumn(i + 1).width = w))
-  const fino = { style: 'thin', color: { argb: 'FF000000' } }
-  const borde = { top: fino, left: fino, bottom: fino, right: fino }
-  const GRIS = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6E6E6' } }
-  const FORMATO_PESOS = '"$" #,##0.00'
-
-  const fechaTitulo =
-    info.desde === info.hasta ? fechaCorta(info.desde) : `${fechaCorta(info.desde)} al ${fechaCorta(info.hasta)}`
-
-  ws.mergeCells('D2:L2')
-  ws.getCell('D2').value = info.titulo || 'GRANJAMAR'
-  ws.getCell('D2').font = { bold: true, size: 16 }
-  ws.getCell('D2').alignment = { horizontal: 'center' }
-  ws.getCell('A3').value = 'Sucursal:'
-  ws.getCell('A3').font = { bold: true }
-  ws.getCell('B3').value = info.sucursal || ''
-  ws.getCell('B3').border = { bottom: fino }
-  ws.getCell('A5').value = 'Supervisor:'
-  ws.getCell('A5').font = { bold: true }
-  ws.getCell('B5').value = info.supervisor || ''
-  ws.getCell('B5').border = { bottom: fino }
-  ws.getCell('N2').value = 'Fecha:'
-  ws.getCell('N2').font = { bold: true }
-  ws.mergeCells('O2:P2')
-  ws.getCell('O2').value = fechaTitulo
-  ws.getCell('O2').border = { bottom: fino }
-
-  // Totales por forma de pago (arriba a la derecha).
-  let r = 3
-  const arriba = totalesArriba(corte)
-  arriba.forEach(([rotulo, valor]) => {
-    ws.getCell(`N${r}`).value = `${rotulo}:`
-    ws.getCell(`N${r}`).alignment = { horizontal: 'right' }
-    ws.getCell(`O${r}`).value = Number(valor || 0)
-    ws.getCell(`O${r}`).numFmt = FORMATO_PESOS
-    r++
-  })
-  ws.getCell(`P${r - 1}`).value = { formula: `SUM(O3:O${r - 1})`, result: corte.totales.total }
-  ws.getCell(`P${r - 1}`).numFmt = FORMATO_PESOS
-  ws.getCell(`P${r - 1}`).font = { bold: true }
-  r++
-
-  // Encabezado de la tabla (dos renglones).
-  const h1 = r
-  const h2 = r + 1
-  const poner = (celda, valor) => {
-    const c = ws.getCell(celda)
-    c.value = valor
-    c.font = { bold: true, size: 9 }
-    c.alignment = { horizontal: 'center', vertical: 'middle' }
-    c.fill = GRIS
-    c.border = borde
-  }
-  const unir = (rango, valor) => {
-    ws.mergeCells(rango)
-    poner(rango.split(':')[0], valor)
-    const [a, b] = rango.split(':')
-    // Borde en todas las celdas del rango para que el recuadro quede cerrado.
-    const col = (x) => x.replace(/\d+/g, '')
-    const fil = (x) => Number(x.replace(/\D+/g, ''))
-    for (let rr = fil(a); rr <= fil(b); rr++)
-      for (let cc = col(a).charCodeAt(0); cc <= col(b).charCodeAt(0); cc++) {
-        const c = ws.getCell(`${String.fromCharCode(cc)}${rr}`)
-        c.border = borde
-        c.fill = GRIS
-      }
-  }
-  unir(`A${h1}:A${h2}`, 'FECHA')
-  unir(`B${h1}:B${h2}`, 'CLIENTE')
-  unir(`C${h1}:G${h1}`, 'TIPO DE PAGO')
-  TIPOS.forEach((t, k) => poner(`${String.fromCharCode(67 + k)}${h2}`, t.clave))
-  unir(`H${h1}:I${h2}`, 'FACTURA')
-  unir(`J${h1}:K${h2}`, 'REMISIÓN')
-  unir(`L${h1}:L${h2}`, 'CTA')
-  poner(`M${h1}`, 'DÓLARES')
-  poner(`M${h2}`, `TC ${info.tipoCambio ? Number(info.tipoCambio).toFixed(4) : ''}`)
-  unir(`N${h1}:N${h2}`, 'PARCIAL')
-  unir(`O${h1}:O${h2}`, 'DEPÓSITO')
-  unir(`P${h1}:P${h2}`, 'SALDO')
-
-  r = h2 + 1
-  const primeraFila = r
-  for (const f of corte.filas) {
-    const fila = ws.getRow(r)
-    const k = TIPOS.findIndex((t) => t.clave === f.tipo)
-    fila.values = [
-      fechaCorta(f.fecha),
-      (f.cliente || '').toUpperCase(),
-      ...TIPOS.map((_, i) => (i === k ? '•' : '')),
-      f.serieFactura,
-      f.factura,
-      f.serieRemision,
-      f.remision,
-      f.cuenta,
-      f.dolares,
-      f.parcial,
-      f.deposito,
-      null,
-    ]
-    // Saldo: el anterior más el depósito de este renglón (fórmula, como en el formato).
-    fila.getCell(16).value =
-      r === primeraFila
-        ? { formula: `N(O${r})`, result: f.saldo }
-        : { formula: `P${r - 1}+N(O${r})`, result: f.saldo }
-    for (let c = 1; c <= 16; c++) {
-      const celda = fila.getCell(c)
-      celda.border = borde
-      celda.font = { size: 9, bold: [8, 10, 11, 12, 15].includes(c) }
-      if (c >= 3 && c <= 12) celda.alignment = { horizontal: 'center' }
-    }
-    fila.getCell(13).numFmt = '"US$" #,##0.00'
-    ;[14, 15, 16].forEach((c) => (fila.getCell(c).numFmt = FORMATO_PESOS))
-    r++
-  }
-  const total = ws.getCell(`P${r}`)
-  total.value = { formula: corte.filas.length ? `P${r - 1}` : '0', result: corte.totales.total }
-  total.numFmt = FORMATO_PESOS
-  total.font = { bold: true }
-  total.border = borde
-  r += 3
-
-  // Recuadro informativo.
-  ws.getCell(`D${r}`).value = 'NOTA: ESTE RECUADRO ES SOLO INFORMATIVO, NO LLENAR POR FAVOR!'
-  ws.getCell(`D${r}`).font = { bold: true, size: 9 }
-  r++
-  for (const [rotulo, valor, negrita] of resumenCorte(corte)) {
-    ws.mergeCells(`D${r}:K${r}`)
-    ws.getCell(`D${r}`).value = rotulo
-    ws.getCell(`D${r}`).font = { bold: !!negrita, size: 9 }
-    ws.mergeCells(`L${r}:N${r}`)
-    ws.getCell(`L${r}`).value = Number(valor || 0)
-    ws.getCell(`L${r}`).numFmt = FORMATO_PESOS
-    ws.getCell(`L${r}`).font = { bold: !!negrita, size: 9 }
-    for (const c of ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N']) {
-      ws.getCell(`${c}${r}`).border = borde
-      if (negrita) ws.getCell(`${c}${r}`).fill = GRIS
-    }
-    r++
-  }
-
-  const buffer = await libro.xlsx.writeBuffer()
-  const nombre = `${nombreArchivoCorte(info)}.xlsx`
-  const url = URL.createObjectURL(
-    new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-  )
-  const a = document.createElement('a')
-  a.href = url
-  a.download = nombre
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 5000)
-  return nombre
 }

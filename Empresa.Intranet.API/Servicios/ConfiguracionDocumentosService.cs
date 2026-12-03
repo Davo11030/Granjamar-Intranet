@@ -68,7 +68,7 @@ public class ConfiguracionDocumentosService
         new(CorteCaja, "Corte de caja", "Formato de depósitos a bancos (imprimir, PDF y Excel) y tipo de cambio del dólar para cobrar en dólares. Las series de factura y remisión y la CTA se capturan en cada dirección de Granjamar (Admin → Empresas).", new[]
         {
             new CampoDocumento("Titulo", "Título", "Va arriba del formato.", "GRANJAMAR"),
-            new CampoDocumento("TipoCambio", "Tipo de cambio del dólar", "Pesos por dólar que sale por defecto al cobrar en dólares (se puede cambiar en cada cobro).", "20.00"),
+            new CampoDocumento("TipoCambio", "Tipo de cambio del dólar", "Pesos por dólar con que se cobra en dólares. Solo el admin lo cambia aquí; quien registra la venta o el abono no puede modificarlo.", "20.00"),
         }),
         new(PedidoMercancia, "Pedido de mercancía (consignación)", "Imagen del pedido que se manda a la empresa en consignación.", new[]
         {

@@ -14,9 +14,6 @@ import { avisar } from '../../utils/avisoCarga'
 import {
   armarCorte,
   fechaCorta,
-  TIPOS,
-  resumenCorte,
-  totalesArriba,
   descargarCortePdf,
   descargarCorteExcel,
   imprimirCorte,
@@ -24,6 +21,7 @@ import {
 
 const money = (n) => (n == null ? '' : `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`)
 const usd = (n) => (n == null ? '' : `US$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`)
+const ROTULO_FORMA = { Dolares: 'Dólares', Credito: 'Crédito', 'Tarjeta Credito': 'Tarjeta crédito', 'Tarjeta Debito': 'Tarjeta débito' }
 const LINEA_VACIA = { serieFactura: '', factura: '', serieRemision: '', remision: '', importe: '' }
 
 export default function CorteCaja() {
@@ -260,111 +258,87 @@ export default function CorteCaja() {
         ) : cargando ? (
           <Cargando />
         ) : (
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-            {/* Encabezado del formato */}
-            <div className="mb-4 flex flex-wrap items-start justify-between gap-6">
-              <div className="space-y-2 text-sm">
-                <p>
-                  <span className="font-semibold">Sucursal:</span> <span className="border-b border-gray-400 px-2">{sucursal || '—'}</span>
-                </p>
-                <p>
-                  <span className="font-semibold">Supervisor:</span>{' '}
-                  <span className="border-b border-gray-400 px-2">{supervisor || ' '.repeat(30)}</span>
-                </p>
+          <>
+            <p className="mb-4 text-sm font-semibold text-gray-600">
+              Corte del {fechaTitulo}
+              {sucursal && sucursal !== 'Todas' ? ` · ${sucursal}` : ''}
+            </p>
+            <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                <p className="text-xs text-gray-400">Cobros</p>
+                <p className="text-2xl font-extrabold text-teal">{cobros.length}</p>
               </div>
-              <p className="text-2xl font-extrabold tracking-wide text-marca">{config.titulo}</p>
-              <div className="text-sm">
-                <p className="mb-2 text-right">
-                  <span className="font-semibold">Fecha:</span> <span className="border-b border-gray-400 px-2">{fechaTitulo}</span>
-                </p>
-                <table className="ml-auto">
-                  <tbody>
-                    {totalesArriba(corte).map(([rotulo, valor]) => (
-                      <tr key={rotulo}>
-                        <td className="pr-3 text-right text-gray-600">{rotulo}:</td>
-                        <td className="text-right font-semibold">{money(valor)}</td>
-                      </tr>
-                    ))}
-                    <tr>
-                      <td className="pr-3 text-right font-bold">Total:</td>
-                      <td className="text-right font-extrabold text-marca">{money(corte.totales.total)}</td>
-                    </tr>
-                  </tbody>
-                </table>
+              <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                <p className="text-xs text-gray-400">Total general</p>
+                <p className="text-2xl font-extrabold text-marca">{money(corte.totales.total)}</p>
+              </div>
+              <div className="rounded-xl border border-green-100 bg-green-50 p-5 shadow-sm">
+                <p className="text-xs text-green-700">Efectivo esperado en caja</p>
+                <p className="text-2xl font-extrabold text-green-700">{money(corte.totales.EFE)}</p>
               </div>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-xs [&_td]:border [&_td]:border-gray-300 [&_td]:px-1.5 [&_td]:py-1 [&_th]:border [&_th]:border-gray-300 [&_th]:bg-gray-100 [&_th]:px-1.5 [&_th]:py-1">
+              <table className="gm-tabla">
                 <thead>
                   <tr>
-                    <th rowSpan={2}>FECHA</th>
-                    <th rowSpan={2}>CLIENTE</th>
-                    <th colSpan={TIPOS.length}>TIPO DE PAGO</th>
-                    <th colSpan={2} rowSpan={2}>
-                      FACTURA
-                    </th>
-                    <th colSpan={2} rowSpan={2}>
-                      REMISIÓN
-                    </th>
-                    <th rowSpan={2}>CTA</th>
-                    <th>DÓLARES</th>
-                    <th rowSpan={2}>PARCIAL</th>
-                    <th rowSpan={2}>DEPÓSITO</th>
-                    <th rowSpan={2}>SALDO</th>
-                    {puedeCapturar && <th rowSpan={2} aria-label="Capturar" />}
-                  </tr>
-                  <tr>
-                    {TIPOS.map((t) => (
-                      <th key={t.clave} title={t.rotulo}>
-                        {t.clave}
-                      </th>
-                    ))}
-                    <th className="whitespace-nowrap">TC {Number(config.tipoCambio || 0).toFixed(4)}</th>
+                    <th>Fecha</th>
+                    <th>Cliente</th>
+                    <th>Cajero</th>
+                    <th>Forma de pago</th>
+                    <th>Factura</th>
+                    <th>Remisión</th>
+                    <th>CTA</th>
+                    <th className="text-right">Total</th>
+                    {puedeCapturar && <th />}
                   </tr>
                 </thead>
                 <tbody>
-                  {corte.filas.map((f) => (
-                    <tr key={f.clave} className={f.primera ? '' : 'bg-gray-50'}>
-                      <td className="whitespace-nowrap">{fechaCorta(f.fecha)}</td>
-                      <td className="uppercase">
-                        {f.cliente}
-                        {f.primera && (
-                          <span className="ml-1 font-mono text-[10px] text-gray-400 normal-case">#{String(f.idVenta).padStart(6, '0')}</span>
-                        )}
-                      </td>
-                      {TIPOS.map((t) => (
-                        <td key={t.clave} className="text-center">
-                          {f.tipo === t.clave ? '●' : ''}
+                  {cobros.map((c) => {
+                    const facturas = c.facturas || []
+                    const varias = facturas.length > 1
+                    return (
+                      <tr key={c.idPago}>
+                        <td className="whitespace-nowrap">{fechaCorta(c.fecha)}</td>
+                        <td>
+                          {c.cliente}
+                          {!c.deContado && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">Abono</span>}
                         </td>
-                      ))}
-                      <td className="text-center text-[10px] font-bold">{f.serieFactura}</td>
-                      <td className="text-center font-bold">{f.factura}</td>
-                      <td className="text-center text-[10px] font-bold">{f.serieRemision}</td>
-                      <td className="text-center font-bold">{f.remision}</td>
-                      <td className="text-center font-bold">{f.cuenta}</td>
-                      <td className="text-right whitespace-nowrap">{usd(f.dolares)}</td>
-                      <td className="text-right whitespace-nowrap">{money(f.parcial)}</td>
-                      <td className="text-right font-bold whitespace-nowrap">{money(f.deposito)}</td>
-                      <td className="text-right whitespace-nowrap text-gray-600">{money(f.saldo)}</td>
-                      {puedeCapturar && (
-                        <td className="text-center">
-                          {f.primera && (
-                            <button
-                              className="text-xs font-semibold text-teal hover:underline"
-                              onClick={() => abrirCaptura(f.idPago)}
-                              title="Capturar factura, remisión y CTA"
-                            >
-                              Capturar
+                        <td>{c.usuario || '—'}</td>
+                        <td className="whitespace-nowrap">
+                          {ROTULO_FORMA[c.formaPago] || c.formaPago}
+                          {c.montoDolares != null && <span className="block text-xs text-gray-500">{usd(c.montoDolares)} × {Number(c.tipoCambio || 0).toFixed(2)}</span>}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          {facturas.filter((f) => f.factura).map((f, k) => (
+                            <span key={k} className="block">
+                              {[f.serieFactura, f.factura].filter(Boolean).join(' ')}
+                              {varias && f.importe != null && <span className="ml-1 text-xs text-gray-500">({money(f.importe)})</span>}
+                            </span>
+                          ))}
+                          {!facturas.some((f) => f.factura) && <span className="text-gray-300">—</span>}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          {[...new Set(facturas.filter((f) => f.remision).map((f) => [f.serieRemision, f.remision].filter(Boolean).join(' ')))].map((r) => (
+                            <span key={r} className="block">{r}</span>
+                          ))}
+                          {!facturas.some((f) => f.remision) && <span className="text-gray-300">—</span>}
+                        </td>
+                        <td>{c.cuenta || <span className="text-gray-300">—</span>}</td>
+                        <td className="text-right font-semibold whitespace-nowrap">{money(c.monto)}</td>
+                        {puedeCapturar && (
+                          <td className="text-right">
+                            <button className="gm-pill py-1 text-xs" onClick={() => abrirCaptura(c.idPago)}>
+                              {facturas.some((f) => f.factura || f.remision) ? 'Editar' : 'Capturar'}
                             </button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                  {corte.filas.length === 0 && (
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  })}
+                  {cobros.length === 0 && (
                     <tr>
-                      <td colSpan={16 + (puedeCapturar ? 1 : 0)} className="!py-8 text-center text-gray-400">
+                      <td colSpan={puedeCapturar ? 9 : 8} className="!py-8 text-center text-gray-400">
                         Sin cobros en este rango
                       </td>
                     </tr>
@@ -372,22 +346,7 @@ export default function CorteCaja() {
                 </tbody>
               </table>
             </div>
-
-            {/* Recuadro informativo */}
-            <div className="mt-8 max-w-xl">
-              <p className="mb-1 text-xs font-bold">NOTA: ESTE RECUADRO ES SOLO INFORMATIVO, NO LLENAR POR FAVOR!</p>
-              <table className="w-full border-collapse text-sm">
-                <tbody>
-                  {resumenCorte(corte).map(([rotulo, valor, negrita]) => (
-                    <tr key={rotulo} className={negrita ? 'bg-gray-100 font-bold' : ''}>
-                      <td className="border border-gray-300 px-2 py-1">{rotulo}</td>
-                      <td className="w-40 border border-gray-300 px-2 py-1 text-right">{money(valor)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          </>
         )}
       </div>
 

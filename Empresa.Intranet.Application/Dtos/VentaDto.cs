@@ -29,8 +29,6 @@ public class CrearVentaDto
     public decimal Total { get; set; }
     public decimal? Descuento { get; set; }
     public decimal? EfectivoRecibido { get; set; }
-    // Pago en dólares: pesos por dólar con que se cobró.
-    public decimal? TipoCambio { get; set; }
     public string? Estado { get; set; }
     public List<CrearDetalleVentaDto> Detalles { get; set; } = new();
 }
@@ -55,10 +53,9 @@ public class CrearDetalleVentaDto
 public class CrearPagoVentaDto
 {
     public string FormaPago { get; set; } = null!;
-    // Importe en pesos; en dólares se manda MontoDolares y TipoCambio (el importe en pesos lo calcula el servidor).
+    // Importe en pesos; en dólares se manda MontoDolares y el servidor lo convierte con el tipo de cambio del sistema.
     public decimal? Monto { get; set; }
     public decimal? MontoDolares { get; set; }
-    public decimal? TipoCambio { get; set; }
     // Día del pago (yyyy-MM-dd, hora de Ensenada). Vacío = hoy.
     public DateTime? Fecha { get; set; }
 }
