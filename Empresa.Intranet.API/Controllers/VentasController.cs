@@ -449,12 +449,29 @@ public class VentasController : ControllerBase
             Cuenta = p.Cuenta ?? p.Venta.Direccion?.Cuenta,
             SerieFacturaDefault = p.Venta.Direccion?.SerieFactura,
             SerieRemisionDefault = p.Venta.Direccion?.SerieRemision,
+            Descuadrado = Descuadrado(p),
             Facturas = p.Facturas.OrderBy(f => f.Orden).Select(f => new
             {
                 f.SerieFactura, f.Factura, f.SerieRemision, f.Remision, f.Importe
             })
         }));
     }
+
+    // Los parciales de las facturas de un cobro deben sumar lo depositado. Con una sola factura el parcial es opcional.
+    private static string? ErrorParciales(IReadOnlyCollection<PagoVentaFactura> lineas, decimal deposito)
+    {
+        if (lineas.Count > 1 && lineas.Any(l => l.Importe == null))
+            return "Con varias facturas, cada una lleva su importe parcial";
+        if (lineas.All(l => l.Importe == null)) return null;
+        var suma = lineas.Sum(l => l.Importe ?? 0);
+        return Math.Abs(suma - deposito) > 0.005m
+            ? $"Los parciales suman {suma.ToString("C2", Mx)} y el depósito es de {deposito.ToString("C2", Mx)}: deben cuadrar"
+            : null;
+    }
+
+    // Un cobro está descuadrado si sus parciales ya no suman el depósito (p. ej. se corrigió la venta después).
+    private static bool Descuadrado(PagoVenta p) =>
+        p.Facturas.Any(f => f.Importe != null) && Math.Abs(p.Facturas.Sum(f => f.Importe ?? 0) - p.Monto) > 0.005m;
 
     // PUT api/ventas/pagos/5/facturas — factura(s), remisión y CTA de un cobro (se capturan en el corte de caja).
     [RequierePermiso("ventas", "editar", "ventas/corte")]
@@ -480,22 +497,26 @@ public class VentasController : ControllerBase
             pago.Cuenta,
             Facturas = pago.Facturas.OrderBy(f => f.Orden).Select(f => $"{f.SerieFactura} {f.Factura} / {f.SerieRemision} {f.Remision} {f.Importe}").ToList()
         };
-        _context.PagosVentaFactura.RemoveRange(pago.Facturas);
-        var orden = 0;
-        foreach (var f in dto.Facturas)
-        {
-            var linea = new PagoVentaFactura
+        var lineas = dto.Facturas.Select(f => new PagoVentaFactura
             {
                 IdPago = pago.Id,
                 SerieFactura = Limpio(f.SerieFactura, 20),
                 Factura = Limpio(f.Factura, 30),
                 SerieRemision = Limpio(f.SerieRemision, 20),
                 Remision = Limpio(f.Remision, 30),
-                Importe = f.Importe,
-                Orden = orden++
-            };
-            if (linea.SerieFactura == null && linea.Factura == null && linea.SerieRemision == null
-                && linea.Remision == null && linea.Importe == null) continue;
+                Importe = f.Importe
+            })
+            .Where(l => l.SerieFactura != null || l.Factura != null || l.SerieRemision != null || l.Remision != null || l.Importe != null)
+            .ToList();
+        // Lo depositado tiene que cuadrar: con varias facturas cada una lleva su parcial y entre todas suman el depósito.
+        var errorParciales = ErrorParciales(lineas, pago.Monto);
+        if (errorParciales != null) return BadRequest(new { mensaje = errorParciales });
+
+        _context.PagosVentaFactura.RemoveRange(pago.Facturas);
+        var orden = 0;
+        foreach (var linea in lineas)
+        {
+            linea.Orden = orden++;
             _context.PagosVentaFactura.Add(linea);
         }
         pago.Cuenta = Limpio(dto.Cuenta, 30);

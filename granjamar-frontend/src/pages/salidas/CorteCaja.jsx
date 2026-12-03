@@ -105,6 +105,10 @@ export default function CorteCaja() {
   const fechaTitulo = desde === hasta ? fechaCorta(desde) : `${fechaCorta(desde)} al ${fechaCorta(hasta)}`
 
   const exportar = async (tipo) => {
+    if (descuadrados)
+      return toast.advertencia(
+        `${descuadrados === 1 ? 'Hay un cobro' : `Hay ${descuadrados} cobros`} cuyos parciales no suman el depósito. Corrígelos antes de sacar el corte.`,
+      )
     setExportando(tipo)
     try {
       if (tipo === 'pdf') toast.exito(`Se descargó ${await descargarCortePdf(corte, info)}`)
@@ -138,13 +142,22 @@ export default function CorteCaja() {
   const setLinea = (i, cambio) =>
     setEditar((e) => ({ ...e, lineas: e.lineas.map((l, k) => (k === i ? { ...l, ...cambio } : l)) }))
 
-  const sumaParciales = editar ? editar.lineas.reduce((s, l) => s + Number(l.importe || 0), 0) : 0
+  // Lo depositado tiene que cuadrar: con varias facturas cada una lleva su parcial y entre todas suman el depósito.
+  const lineasLlenas = editar
+    ? editar.lineas.filter((l) => [l.factura, l.remision, l.importe].some((x) => String(x).trim() !== ''))
+    : []
+  const sumaParciales = lineasLlenas.reduce((s, l) => s + Number(l.importe || 0), 0)
+  const faltaParcial = lineasLlenas.length > 1 && lineasLlenas.some((l) => l.importe === '')
   const parcialesDescuadrados =
-    editar && editar.lineas.length > 1 && Math.abs(sumaParciales - Number(editar.cobro.monto)) > 0.01
+    !!editar && lineasLlenas.some((l) => l.importe !== '') && Math.abs(sumaParciales - Number(editar.cobro.monto)) > 0.005
+  const descuadrados = cobros.filter((c) => c.descuadrado).length
 
   const guardarCaptura = async () => {
     if (editar.lineas.some((l) => l.importe !== '' && Number(l.importe) < 0))
       return toast.advertencia('El importe parcial no puede ser negativo')
+    if (faltaParcial) return toast.advertencia('Con varias facturas, cada una lleva su importe parcial')
+    if (parcialesDescuadrados)
+      return toast.advertencia(`Los parciales suman ${money(sumaParciales)} y el depósito es ${money(editar.cobro.monto)}: deben cuadrar`)
     setGuardando(true)
     try {
       await guardarFacturasPago(editar.cobro.idPago, {
@@ -281,6 +294,12 @@ export default function CorteCaja() {
               </div>
             </div>
 
+            {descuadrados > 0 && (
+              <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                {descuadrados === 1 ? 'Un cobro tiene' : `${descuadrados} cobros tienen`} parciales que ya no suman el depósito (por
+                ejemplo, porque se corrigió la venta). Edítalos para que cuadren antes de imprimir el corte.
+              </p>
+            )}
             <div className="overflow-x-auto">
               <table className="gm-tabla">
                 <thead>
@@ -301,7 +320,7 @@ export default function CorteCaja() {
                     const facturas = c.facturas || []
                     const varias = facturas.length > 1
                     return (
-                      <tr key={c.idPago}>
+                      <tr key={c.idPago} className={c.descuadrado ? 'bg-red-50' : ''}>
                         <td className="whitespace-nowrap">{fechaCorta(c.fecha)}</td>
                         <td>
                           {c.cliente}
@@ -320,6 +339,9 @@ export default function CorteCaja() {
                             </span>
                           ))}
                           {!facturas.some((f) => f.factura) && <span className="text-gray-300">—</span>}
+                          {c.descuadrado && (
+                            <span className="mt-1 block text-xs font-semibold text-red-600">Los parciales no suman el depósito</span>
+                          )}
                         </td>
                         <td className="whitespace-nowrap">
                           {[...new Set(facturas.filter((f) => f.remision).map((f) => [f.serieRemision, f.remision].filter(Boolean).join(' ')))].map((r) => (
@@ -449,8 +471,8 @@ export default function CorteCaja() {
               Si un depósito cubre varias facturas, agrega una por renglón con su importe parcial.
             </p>
             {parcialesDescuadrados && (
-              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
-                Los parciales suman {money(sumaParciales)} y el depósito es {money(editar.cobro.monto)}.
+              <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                Los parciales suman {money(sumaParciales)} y el depósito es {money(editar.cobro.monto)}: deben cuadrar para guardar.
               </p>
             )}
 
