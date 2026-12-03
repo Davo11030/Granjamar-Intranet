@@ -47,6 +47,8 @@ public class AppDbContext : DbContext
     public DbSet<EstadoRecoleccion> EstadosRecoleccion { get; set; }
     public DbSet<LugarEntrega> LugaresEntrega { get; set; }
     public DbSet<Venta> Ventas { get; set; }
+    public DbSet<PagoVenta> PagosVenta { get; set; }
+    public DbSet<PagoVentaFactura> PagosVentaFactura { get; set; }
     public DbSet<Departamento> Departamentos { get; set; }
     public DbSet<UbicacionProducto> UbicacionesProducto { get; set; }
     public DbSet<Produccion> Producciones { get; set; }
@@ -150,6 +152,37 @@ public DbSet<UsuarioPermiso> UsuariosPermiso { get; set; }
             .Property(v => v.Descuento).HasPrecision(5, 2);
         modelBuilder.Entity<Venta>()
             .Property(v => v.NombreCliente).HasMaxLength(200);
+        modelBuilder.Entity<Venta>()
+            .HasOne(v => v.Direccion).WithMany().HasForeignKey(v => v.IdDireccion).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Usuario>()
+            .HasOne(u => u.Direccion).WithMany().HasForeignKey(u => u.IdDireccion).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Direccion>().Property(d => d.SerieFactura).HasMaxLength(20);
+        modelBuilder.Entity<Direccion>().Property(d => d.SerieRemision).HasMaxLength(20);
+        modelBuilder.Entity<Direccion>().Property(d => d.Cuenta).HasMaxLength(30);
+
+        // Cobros de ventas (corte de caja) y sus facturas/remisiones.
+        modelBuilder.Entity<PagoVenta>(e =>
+        {
+            e.ToTable("pago_venta");
+            e.Property(p => p.FormaPago).HasMaxLength(30);
+            e.Property(p => p.Monto).HasPrecision(18, 2);
+            e.Property(p => p.MontoDolares).HasPrecision(18, 2);
+            e.Property(p => p.TipoCambio).HasPrecision(10, 4);
+            e.Property(p => p.Cuenta).HasMaxLength(30);
+            e.HasIndex(p => p.Fecha);
+            e.HasOne(p => p.Venta).WithMany(v => v.Pagos).HasForeignKey(p => p.IdVenta).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(p => p.Usuario).WithMany().HasForeignKey(p => p.IdUsuario).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<PagoVentaFactura>(e =>
+        {
+            e.ToTable("pago_venta_factura");
+            e.Property(p => p.SerieFactura).HasMaxLength(20);
+            e.Property(p => p.Factura).HasMaxLength(30);
+            e.Property(p => p.SerieRemision).HasMaxLength(20);
+            e.Property(p => p.Remision).HasMaxLength(30);
+            e.Property(p => p.Importe).HasPrecision(18, 2);
+            e.HasOne(p => p.Pago).WithMany(p => p.Facturas).HasForeignKey(p => p.IdPago).OnDelete(DeleteBehavior.Cascade);
+        });
 
         // ── Relaciones explícitas ──────────────────────────────────────
 
@@ -474,5 +507,6 @@ modelBuilder.Entity<UsuarioPermiso>()
         modelBuilder.Entity<SolicitudContrasena>().Property(x => x.FechaSolicitud).HasConversion(utc);
         modelBuilder.Entity<SolicitudContrasena>().Property(x => x.FechaResolucion).HasConversion(utcOpcional);
         modelBuilder.Entity<Visitante>().Property(x => x.Fecha).HasConversion(utcOpcional);
+        modelBuilder.Entity<PagoVenta>().Property(x => x.Fecha).HasConversion(utc);
     }
 }

@@ -427,6 +427,10 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<string>("CodigoPostal")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Cuenta")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("DireccionTexto")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)")
@@ -445,6 +449,14 @@ namespace Empresa.Intranet.Infrastructure.Migrations
 
                     b.Property<string>("Segmento")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SerieFactura")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("SerieRemision")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.HasKey("Id");
 
@@ -785,6 +797,102 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("marca_tractocamion", (string)null);
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PagoVenta", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Cuenta")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<bool>("DeContado")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FormaPago")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<long>("IdUsuario")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IdVenta")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Monto")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("MontoDolares")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("TipoCambio")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("decimal(10,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Fecha");
+
+                    b.HasIndex("IdUsuario");
+
+                    b.HasIndex("IdVenta");
+
+                    b.ToTable("pago_venta", (string)null);
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PagoVentaFactura", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Factura")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<long>("IdPago")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("Importe")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("Orden")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Remision")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("SerieFactura")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("SerieRemision")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdPago");
+
+                    b.ToTable("pago_venta_factura", (string)null);
                 });
 
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PedidoConsignacion", b =>
@@ -1552,6 +1660,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<string>("Correo")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<long?>("IdDireccion")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Nombre")
                         .HasColumnType("nvarchar(max)");
 
@@ -1559,6 +1670,8 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IdDireccion");
 
                     b.ToTable("usuario", (string)null);
                 });
@@ -1612,6 +1725,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<long?>("IdCliente")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("IdDireccion")
+                        .HasColumnType("bigint");
+
                     b.Property<long?>("IdEstadoRecoleccion")
                         .HasColumnType("bigint");
 
@@ -1635,6 +1751,8 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("IdCliente");
+
+                    b.HasIndex("IdDireccion");
 
                     b.HasIndex("IdEstadoRecoleccion");
 
@@ -1898,6 +2016,36 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PagoVenta", b =>
+                {
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("IdUsuario")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Venta", "Venta")
+                        .WithMany("Pagos")
+                        .HasForeignKey("IdVenta")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Usuario");
+
+                    b.Navigation("Venta");
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PagoVentaFactura", b =>
+                {
+                    b.HasOne("Empresa.Intranet.Domain.Entities.PagoVenta", "Pago")
+                        .WithMany("Facturas")
+                        .HasForeignKey("IdPago")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Pago");
                 });
 
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PedidoConsignacion", b =>
@@ -2219,6 +2367,16 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Navigation("Existencia");
                 });
 
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.Usuario", b =>
+                {
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Direccion", "Direccion")
+                        .WithMany()
+                        .HasForeignKey("IdDireccion")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Direccion");
+                });
+
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.UsuarioPermiso", b =>
                 {
                     b.HasOne("Empresa.Intranet.Domain.Entities.Permiso", "Permiso")
@@ -2244,6 +2402,11 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                         .WithMany("Ventas")
                         .HasForeignKey("IdCliente");
 
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Direccion", "Direccion")
+                        .WithMany()
+                        .HasForeignKey("IdDireccion")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Empresa.Intranet.Domain.Entities.EstadoRecoleccion", "EstadoRecoleccion")
                         .WithMany("Ventas")
                         .HasForeignKey("IdEstadoRecoleccion");
@@ -2261,6 +2424,8 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                         .HasForeignKey("IdLugarEntrega");
 
                     b.Navigation("Cliente");
+
+                    b.Navigation("Direccion");
 
                     b.Navigation("EstadoRecoleccion");
 
@@ -2390,6 +2555,11 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Navigation("Tractocamiones");
                 });
 
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PagoVenta", b =>
+                {
+                    b.Navigation("Facturas");
+                });
+
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PedidoConsignacion", b =>
                 {
                     b.Navigation("Detalles");
@@ -2449,6 +2619,11 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Navigation("HistorialesMovimiento");
 
                     b.Navigation("Permisos");
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.Venta", b =>
+                {
+                    b.Navigation("Pagos");
                 });
 #pragma warning restore 612, 618
         }

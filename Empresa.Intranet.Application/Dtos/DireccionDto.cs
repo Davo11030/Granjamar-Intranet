@@ -8,6 +8,9 @@ public class DireccionDto
     public string Municipio { get; set; } = null!;
     public string? CodigoPostal { get; set; }
     public string? Segmento { get; set; }
+    public string? SerieFactura { get; set; }
+    public string? SerieRemision { get; set; }
+    public string? Cuenta { get; set; }
     public uint? IdEmpresa { get; set; }
     public string? Empresa { get; set; }
 }
@@ -20,5 +23,8 @@ public class CrearDireccionDto
     public string Municipio { get; set; } = null!;
     public string? CodigoPostal { get; set; }
     public string? Segmento { get; set; }
+    public string? SerieFactura { get; set; }
+    public string? SerieRemision { get; set; }
+    public string? Cuenta { get; set; }
     public uint? IdEmpresa { get; set; }
 }

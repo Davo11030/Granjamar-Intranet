@@ -29,4 +29,8 @@ public class DireccionEmpresaDto
     public string Municipio { get; set; } = null!;
     public string? CodigoPostal { get; set; }
     public string? Segmento { get; set; }
+    // Locación de venta (Granjamar): series de factura y remisión y CTA que salen por defecto en el corte de caja.
+    public string? SerieFactura { get; set; }
+    public string? SerieRemision { get; set; }
+    public string? Cuenta { get; set; }
 }

@@ -17,6 +17,7 @@ public class ConfiguracionDocumentosService
     public const string Rt = "RT";
     public const string Carta = "Carta";
     public const string NotaVenta = "NotaVenta";
+    public const string CorteCaja = "CorteCaja";
 
     public static readonly DefinicionDocumento[] Definiciones =
     {
@@ -63,6 +64,11 @@ public class ConfiguracionDocumentosService
             new CampoDocumento("Condiciones", "Condiciones de venta", "Texto que va abajo de los totales. Vacío = sin condiciones.", "La mercancía viaja por cuenta y riesgo del comprador. Revise su producto al recibirlo: no se aceptan reclamaciones después de firmada esta nota."),
             new CampoDocumento("Recibe", "Leyenda de quien recibe", "Va sobre la firma del cliente.", "Recibí la mercancía descrita en esta nota a mi entera satisfacción."),
             new CampoDocumento("Pie", "Pie de página", "Renglón pequeño al final de cada hoja.", "Este documento no es un comprobante fiscal."),
+        }),
+        new(CorteCaja, "Corte de caja", "Formato de depósitos a bancos (imprimir, PDF y Excel) y tipo de cambio del dólar para cobrar en dólares. Las series de factura y remisión y la CTA se capturan en cada dirección de Granjamar (Admin → Empresas).", new[]
+        {
+            new CampoDocumento("Titulo", "Título", "Va arriba del formato.", "GRANJAMAR"),
+            new CampoDocumento("TipoCambio", "Tipo de cambio del dólar", "Pesos por dólar que sale por defecto al cobrar en dólares (se puede cambiar en cada cobro).", "20.00"),
         }),
         new(PedidoMercancia, "Pedido de mercancía (consignación)", "Imagen del pedido que se manda a la empresa en consignación.", new[]
         {

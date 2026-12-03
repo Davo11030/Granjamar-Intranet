@@ -8,7 +8,16 @@ import Cargando from '../../components/Cargando'
 import Modal from '../../components/Modal'
 import IconoMas from '../../components/IconoMas'
 import usePaginacion from '../../hooks/usePaginacion'
-import { getVentas, getVenta, getNotaVenta, cambiarEstadoVenta, eliminarVenta, enviarNotaPorCorreo } from '../../api/ventas'
+import {
+  getVentas,
+  getVenta,
+  getNotaVenta,
+  cambiarEstadoVenta,
+  eliminarVenta,
+  enviarNotaPorCorreo,
+  cancelarPagoVenta,
+} from '../../api/ventas'
+import ModalPagoVenta from '../../components/venta/ModalPagoVenta'
 import { formatearFecha, formatearHora, formatearFechaHora } from '../../utils/fecha'
 import { imprimirReporteVentas } from '../../utils/impresionVentas'
 import { useAuth } from '../../context/AuthContext'
@@ -24,6 +33,9 @@ const MOSTRAR_ACCIONES = MOSTRAR_ESTADO || MOSTRAR_DETALLES
 const dinero = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 // Folio de la nota de venta: el número de la venta a 6 dígitos (igual que en el PDF y el correo).
 const folio = (id) => String(id ?? '').padStart(6, '0')
+// Venta con saldo por cobrar (a crédito o pendiente de pago, o con abonos que no la completan).
+const pendienteDePago = (v) => Number(v?.saldo || 0) > 0.005
+const ROTULO_FORMA = { Credito: 'Crédito', 'Tarjeta Credito': 'Tarjeta crédito', 'Tarjeta Debito': 'Tarjeta débito', Dolares: 'Dólares' }
 const kilos = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 
 const estadoClase = (estado = '') => {
@@ -54,6 +66,10 @@ export default function Ventas() {
   const [abriendo, setAbriendo] = useState(false)
   const [cancelar, setCancelar] = useState(null) // la venta que se va a cancelar (pide confirmación)
   const [cancelando, setCancelando] = useState(false)
+  const [soloPendientes, setSoloPendientes] = useState(false)
+  const [pagar, setPagar] = useState(null) // la venta a la que se le registra un pago o abono
+  const [quitandoPago, setQuitandoPago] = useState(null)
+  const puedeCobrar = puedeAlguno([['ventas', 'crear'], ['ventas', 'editar']])
   const menuRef = useRef(null)
 
   const cargar = () => {
@@ -97,6 +113,28 @@ export default function Ventas() {
       toast.error(e.response?.data?.mensaje || 'No se pudo cancelar la venta')
     } finally {
       setCancelando(false)
+    }
+  }
+
+  // Después de registrar un pago: se recarga la lista y, si estaba abierto, el detalle de esa venta.
+  const pagoRegistrado = () => {
+    const id = pagar?.id
+    setPagar(null)
+    cargar()
+    if (detalle && detalle.id === id) verDetalle(id)
+  }
+
+  const quitarPago = async (p) => {
+    setQuitandoPago(p.id)
+    try {
+      await cancelarPagoVenta(p.id)
+      toast.exito('Pago cancelado: sale del corte de caja')
+      cargar()
+      verDetalle(detalle.id)
+    } catch (e) {
+      toast.error(e.response?.data?.mensaje || 'No se pudo cancelar el pago')
+    } finally {
+      setQuitandoPago(null)
     }
   }
 
@@ -161,7 +199,8 @@ export default function Ventas() {
   // Se busca por nombre de cliente o por folio ("123", "000123" o "#123" encuentran la venta 123).
   const texto = busqueda.trim().toLowerCase()
   const digitos = texto.replace(/\D/g, '')
-  const filtrados = datos.filter(
+  const pendientes = datos.filter(pendienteDePago)
+  const filtrados = (soloPendientes ? pendientes : datos).filter(
     (d) =>
       (d.cliente || 'Público en general').toLowerCase().includes(texto) ||
       (digitos !== '' && folio(d.id).includes(digitos)),
@@ -181,6 +220,18 @@ export default function Ventas() {
             {puedeAlguno([['ventas', 'corte'], ['ventas', 'ver']]) && (
               <button className="gm-pill" onClick={() => navigate('/salidas/ventas/corte')}>
                 Corte de caja
+              </button>
+            )}
+            {(pendientes.length > 0 || soloPendientes) && (
+              <button
+                className={`gm-pill ${soloPendientes ? '!bg-orange-500 !text-white' : '!text-orange-700'}`}
+                onClick={() => {
+                  setSoloPendientes((v) => !v)
+                  setPagina(1)
+                }}
+                title="Ventas a crédito o pendientes con saldo por cobrar"
+              >
+                {soloPendientes ? 'Ver todas' : `Pendientes de pago (${pendientes.length})`}
               </button>
             )}
           </div>
@@ -264,7 +315,17 @@ export default function Ventas() {
                       <td>{formatearFecha(v.fechaRegistro)}</td>
                       <td>{formatearHora(v.fechaRegistro)}</td>
                       <td>{v.cliente || 'Público en general'}</td>
-                      <td>{v.formaPago || '—'}</td>
+                      <td>
+                        {ROTULO_FORMA[v.formaPago] || v.formaPago || '—'}
+                        {pendienteDePago(v) && (
+                          <span
+                            className="ml-2 inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700"
+                            title={Number(v.pagado) > 0 ? `Abonado ${dinero(v.pagado)}` : 'Sin pagos registrados'}
+                          >
+                            Pendiente de pago · falta {dinero(v.saldo)}
+                          </span>
+                        )}
+                      </td>
                       <td className="text-right font-semibold">
                         {`$${Number(v.total || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`}
                       </td>
@@ -295,6 +356,11 @@ export default function Ventas() {
                           {MOSTRAR_ESTADO && v.estado !== 'Entregada' && puede('ventas', 'editar') && (
                             <button className="gm-pill mr-2" onClick={() => marcarEntregada(v.id)}>
                               Marcar entregada
+                            </button>
+                          )}
+                          {pendienteDePago(v) && puedeCobrar && (
+                            <button className="gm-pill mr-2 !text-orange-700" onClick={() => setPagar(v)}>
+                              Registrar pago
                             </button>
                           )}
                           {MOSTRAR_DETALLES && (
@@ -340,7 +406,12 @@ export default function Ventas() {
               </div>
               <div>
                 <dt className="text-xs font-semibold text-gray-500">Forma de pago</dt>
-                <dd>{detalle.formaPago || '—'}</dd>
+                <dd>
+                  {ROTULO_FORMA[detalle.formaPago] || detalle.formaPago || '—'}
+                  {detalle.formaPago === 'Dolares' && detalle.tipoCambio && (
+                    <span className="text-xs text-gray-500"> (T.C. {Number(detalle.tipoCambio).toFixed(4)})</span>
+                  )}
+                </dd>
               </div>
               {detalle.lugarEntrega && (
                 <div>
@@ -415,6 +486,61 @@ export default function Ventas() {
                 <p className="text-lg font-bold text-teal">Total: {dinero(detalle.total)}</p>
               </div>
             </div>
+
+            {/* Cobros de la venta: lo que entró al corte de caja y lo que falta. */}
+            <div className="mt-5 rounded-xl border border-gray-100 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-marca">Pagos</p>
+                {pendienteDePago(detalle) ? (
+                  <span className="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-700">
+                    Pendiente de pago · falta {dinero(detalle.saldo)}
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-700">Pagada</span>
+                )}
+              </div>
+              {(detalle.pagos || []).length === 0 ? (
+                <p className="text-sm text-gray-400">Sin pagos registrados.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <tbody>
+                    {detalle.pagos.map((p) => (
+                      <tr key={p.id} className="border-t border-gray-100 first:border-0">
+                        <td className="py-1.5">{formatearFechaHora(p.fecha)}</td>
+                        <td>
+                          {ROTULO_FORMA[p.formaPago] || p.formaPago}
+                          {p.montoDolares != null && (
+                            <span className="text-xs text-gray-500">
+                              {' '}
+                              (US${Number(p.montoDolares).toLocaleString('es-MX', { minimumFractionDigits: 2 })} × {Number(p.tipoCambio).toFixed(2)})
+                            </span>
+                          )}
+                          {p.deContado && <span className="text-xs text-gray-400"> · de contado</span>}
+                        </td>
+                        <td className="text-xs text-gray-500">{p.usuario}</td>
+                        <td className="text-right font-semibold">{dinero(p.monto)}</td>
+                        <td className="w-24 text-right">
+                          {!p.deContado && puede('ventas', 'editar') && (
+                            <button
+                              className="text-xs font-semibold text-cancelar hover:underline disabled:opacity-40"
+                              onClick={() => quitarPago(p)}
+                              disabled={quitandoPago === p.id}
+                            >
+                              {quitandoPago === p.id ? 'Cancelando…' : 'Cancelar'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {pendienteDePago(detalle) && puedeCobrar && (
+                <button className="gm-pill mt-3 !text-orange-700" onClick={() => setPagar(detalle)}>
+                  Registrar pago o abono
+                </button>
+              )}
+            </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               <div className="flex gap-2">
                 {puede('ventas', 'eliminar') && (
@@ -471,6 +597,8 @@ export default function Ventas() {
           </button>
         </div>
       </Modal>
+
+      <ModalPagoVenta venta={pagar} onCerrar={() => setPagar(null)} onRegistrado={pagoRegistrado} />
 
       <Modal abierto={reporte} onCerrar={() => setReporte(false)} titulo="Reporte de ventas" ancho="max-w-md">
         <div className="space-y-4">

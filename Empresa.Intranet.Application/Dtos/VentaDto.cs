@@ -12,6 +12,10 @@ public class VentaDto
     public decimal Total { get; set; }
     public decimal? EfectivoRecibido { get; set; }
     public string? Estado { get; set; }
+    // Lo cobrado (cobros activos) y lo que falta: Saldo > 0 = pendiente de pago.
+    public decimal Pagado { get; set; }
+    public decimal Saldo { get; set; }
+    public string? Locacion { get; set; }
 }
 
 public class CrearVentaDto
@@ -25,6 +29,8 @@ public class CrearVentaDto
     public decimal Total { get; set; }
     public decimal? Descuento { get; set; }
     public decimal? EfectivoRecibido { get; set; }
+    // Pago en dólares: pesos por dólar con que se cobró.
+    public decimal? TipoCambio { get; set; }
     public string? Estado { get; set; }
     public List<CrearDetalleVentaDto> Detalles { get; set; } = new();
 }
@@ -44,4 +50,31 @@ public class CrearDetalleVentaDto
     public decimal? PrecioKilo { get; set; }
     public uint IdDireccion { get; set; }
     public uint? IdDepartamento { get; set; }
+}
+// Registrar un pago o abono de una venta a crédito o pendiente.
+public class CrearPagoVentaDto
+{
+    public string FormaPago { get; set; } = null!;
+    // Importe en pesos; en dólares se manda MontoDolares y TipoCambio (el importe en pesos lo calcula el servidor).
+    public decimal? Monto { get; set; }
+    public decimal? MontoDolares { get; set; }
+    public decimal? TipoCambio { get; set; }
+    // Día del pago (yyyy-MM-dd, hora de Ensenada). Vacío = hoy.
+    public DateTime? Fecha { get; set; }
+}
+
+// Factura(s), remisión y CTA de un cobro, capturadas en el corte de caja.
+public class GuardarFacturasPagoDto
+{
+    public string? Cuenta { get; set; }
+    public List<FacturaPagoDto> Facturas { get; set; } = new();
+}
+
+public class FacturaPagoDto
+{
+    public string? SerieFactura { get; set; }
+    public string? Factura { get; set; }
+    public string? SerieRemision { get; set; }
+    public string? Remision { get; set; }
+    public decimal? Importe { get; set; }
 }

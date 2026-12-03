@@ -6,6 +6,9 @@ public class UsuarioDto
     public string? Nombre { get; set; }
     public string? Puesto { get; set; }
     public string? Correo { get; set; }
+    // Locación (dirección de Granjamar) donde vende. Null = todas.
+    public uint? IdDireccion { get; set; }
+    public string? Locacion { get; set; }
 }
 
 public class CrearUsuarioDto
@@ -14,6 +17,7 @@ public class CrearUsuarioDto
     public string? Puesto { get; set; }
     public string Contrasena { get; set; } = null!;
     public string? Correo { get; set; }
+    public uint? IdDireccion { get; set; }
 }
 
 // Un usuario editando su propio correo (cualquier puesto, no requiere ser admin).

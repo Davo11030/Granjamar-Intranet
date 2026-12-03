@@ -11,6 +11,7 @@ import { useToast } from '../../context/ToastContext'
 import { getProductos, getUbicaciones } from '../../api/inventario'
 import { getClientes } from '../../api/clientes'
 import { getEmpresas } from '../../api/destinos'
+import { getPerfil } from '../../api/usuarios'
 import {
   crearVenta,
   actualizarVenta,
@@ -22,6 +23,7 @@ import {
   crearEstadoRecoleccion,
   idCatalogo,
   enviarNotaPorCorreo,
+  getConfiguracionCorte,
 } from '../../api/ventas'
 import { seleccionarUbicaciones, cajasAbiertas } from '../../utils/stock'
 import { idsEmpresaPermitidos, filtrarPorEmpresasPermitidas } from '../../utils/ubicaciones'
@@ -40,7 +42,7 @@ const FILA_VACIA = {
 }
 
 const ENTREGAS = ['Mostrador', 'Rampa 1', 'Rampa 2', 'Rampa 3', 'Rampa 4 (puerta azul)']
-const PAGOS = ['Efectivo', 'Tarjeta', 'SPEI', 'Credito', 'Pendiente']
+const PAGOS = ['Efectivo', 'Tarjeta', 'SPEI', 'Cheque', 'Dolares', 'Credito', 'Pendiente']
 
 // Iconos simples de cada forma de pago.
 const IconoPago = ({ tipo }) => {
@@ -66,6 +68,19 @@ const IconoPago = ({ tipo }) => {
         <path d="M3 10 12 4l9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" />
       </svg>
     )
+  if (tipo === 'Cheque')
+    return (
+      <svg {...p}>
+        <rect x="2.5" y="6" width="19" height="12" rx="1.5" />
+        <path d="M6 10h7M6 14h4M14 14.5c1.2-1.6 2.2-1.6 2.6 0s1.4 1.6 2.4 0" />
+      </svg>
+    )
+  if (tipo === 'Dolares')
+    return (
+      <svg {...p}>
+        <path d="M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3.2c0 4.3 9 2.4 9 6.8 0 1.9-2 3.3-4.5 3.3s-4.5-1.3-4.5-3" />
+      </svg>
+    )
   if (tipo === 'Credito')
     return (
       <svg {...p}>
@@ -79,7 +94,7 @@ const IconoPago = ({ tipo }) => {
     </svg>
   )
 }
-const ROTULO_PAGO = { Credito: 'Crédito' }
+const ROTULO_PAGO = { Credito: 'Crédito', Dolares: 'Dólares' }
 
 // ventaEditar: la venta (tal como la regresa GET /Ventas/{id}) que se está corrigiendo; sin ella se registra una nueva.
 export default function VentaForm({ modo, ventaEditar = null }) {
@@ -114,6 +129,11 @@ export default function VentaForm({ modo, ventaEditar = null }) {
   const [tipoPago, setTipoPago] = useState('')
   const [subtipoTarjeta, setSubtipoTarjeta] = useState('Credito')
   const [efectivoRecibido, setEfectivoRecibido] = useState('')
+  // Pago en dólares: pesos por dólar (por defecto el del sistema, Admin → Documentos → Corte de caja).
+  const [tipoCambio, setTipoCambio] = useState('')
+  // Locación del usuario: si tiene, solo vende producto de esa dirección.
+  const [idLocacion, setIdLocacion] = useState(null)
+  const [nombreLocacion, setNombreLocacion] = useState('')
   const [error, setError] = useState('')
   const [guardando, setGuardando] = useState(false)
 
@@ -121,6 +141,15 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     getProductos().then((r) => setProductos(r.data)).catch(avisar('No se pudieron cargar los productos'))
     getUbicaciones().then((r) => setUbicacionesTodas(r.data)).catch(avisar('No se pudieron cargar las existencias por ubicación'))
     getEmpresas().then((r) => setEmpresas(r.data)).catch(avisar('No se pudieron cargar las empresas'))
+    getPerfil()
+      .then((r) => {
+        setIdLocacion(r.data.idDireccion ?? null)
+        setNombreLocacion(r.data.idDireccion ? r.data.locacion || '' : '')
+      })
+      .catch(avisar('No se pudo cargar tu locación'))
+    getConfiguracionCorte()
+      .then((r) => setTipoCambio((tc) => tc || String(Number(r.data.tipoCambio || 0) || '')))
+      .catch(() => {})
     // También en mostrador: ahí el cliente es opcional, pero si se elige uno de la lista se le manda la nota por correo.
     getClientes().then((r) => setClientes(r.data)).catch(avisar('No se pudieron cargar los clientes'))
   }, [])
@@ -145,8 +174,9 @@ export default function VentaForm({ modo, ventaEditar = null }) {
           return kilosPropios ? { ...u, cantidadKilos: Number(u.cantidadKilos || 0) + kilosPropios } : u
         })
       : ubicacionesTodas
-    return filtrarPorEmpresasPermitidas(base, permitidas)
-  }, [ubicacionesTodas, empresas, ventaEditar])
+    const propias = filtrarPorEmpresasPermitidas(base, permitidas)
+    return idLocacion ? propias.filter((u) => Number(u.idDireccion) === Number(idLocacion)) : propias
+  }, [ubicacionesTodas, empresas, ventaEditar, idLocacion])
 
   const stockDe = (codigo) =>
     ubicaciones.filter((u) => u.codigoProducto === codigo).reduce((s, u) => s + Number(u.cantidadKilos || 0), 0)
@@ -242,6 +272,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
       setTipoPago('Tarjeta')
       setSubtipoTarjeta(pago.includes('Debito') ? 'Debito' : 'Credito')
     } else if (PAGOS.includes(pago)) setTipoPago(pago)
+    if (pago === 'Dolares' && v.tipoCambio) setTipoCambio(String(Number(v.tipoCambio)))
     if (v.efectivoRecibido != null) setEfectivoRecibido(String(Number(v.efectivoRecibido)))
     if (v.fechaRegistro) {
       const f = new Date(v.fechaRegistro)
@@ -267,7 +298,12 @@ export default function VentaForm({ modo, ventaEditar = null }) {
   const cambio = Number(efectivoRecibido || 0) - total
   // El botón de cerrar solo se habilita con una forma de pago elegida (y, en efectivo, con lo recibido completo).
   const montosSugeridos = useMemo(() => sugerenciasEfectivo(total), [total])
-  const puedeCerrar = !!tipoPago && (tipoPago !== 'Efectivo' || Number(efectivoRecibido || 0) >= total)
+  const tc = Number(tipoCambio || 0)
+  const dolares = tc > 0 ? Math.round((total / tc) * 100) / 100 : 0
+  const puedeCerrar =
+    !!tipoPago &&
+    (tipoPago !== 'Efectivo' || Number(efectivoRecibido || 0) >= total) &&
+    (tipoPago !== 'Dolares' || tc > 0)
   const piezasCambio = useMemo(() => desgloseCambio(Math.max(0, cambio)), [cambio])
 
   // Cliente elegido de la lista (con su correo, al que se manda la nota de venta al cerrar).
@@ -377,6 +413,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         total,
         descuento: descuentoPct > 0 ? descuentoPct : null,
         efectivoRecibido: tipoPago === 'Efectivo' ? Number(efectivoRecibido || 0) : null,
+        tipoCambio: tipoPago === 'Dolares' ? tc : null,
         estado,
         detalles,
       }
@@ -509,7 +546,9 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         </div>
 
         <p className="mb-2 text-xs text-gray-400">
-          El stock disponible es únicamente el de nuestro inventario (Granjamar/Conpaq).
+          {nombreLocacion
+            ? `El stock disponible es únicamente el de tu locación (${nombreLocacion}).`
+            : 'El stock disponible es únicamente el de nuestro inventario (Granjamar/Conpaq).'}
         </p>
 
         {/* Tabla de artículos */}
@@ -764,7 +803,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         </div>
 
         {/* Formas de pago */}
-        <div className="mb-5 grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <div className="mb-5 grid grid-cols-4 gap-2 sm:grid-cols-7">
           {PAGOS.map((t) => {
             const activo = tipoPago === t
             return (
@@ -776,7 +815,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                   setTipoPago(t)
                   setError('')
                 }}
-                className={`flex flex-col items-center gap-1.5 rounded-2xl border-2 px-2 py-3 text-xs font-bold transition ${
+                className={`flex flex-col items-center gap-1.5 rounded-2xl border-2 px-1 py-3 text-xs font-bold transition ${
                   activo
                     ? 'border-marca-oscuro bg-marca text-white shadow-md'
                     : 'border-transparent bg-white/70 text-marca hover:bg-white hover:shadow-sm'
@@ -878,13 +917,47 @@ export default function VentaForm({ modo, ventaEditar = null }) {
             </div>
           )}
 
+          {tipoPago === 'Dolares' && (
+            <>
+              <label className="block">
+                <span className="mb-1 block text-sm font-semibold text-gray-700">Tipo de cambio (pesos por dólar)</span>
+                <div className="flex items-center rounded-xl px-4 py-2" style={{ backgroundColor: 'var(--color-campo-amarillo)' }}>
+                  <span className="mr-2 text-lg font-bold text-gray-500">$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    inputMode="decimal"
+                    className="w-full bg-transparent text-right text-2xl font-bold outline-none"
+                    placeholder="20.00"
+                    value={tipoCambio}
+                    onChange={(e) => setTipoCambio(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && puedeCerrar && !guardando && confirmar()}
+                  />
+                </div>
+              </label>
+              <div className="flex items-center justify-between rounded-xl bg-green-100 px-4 py-3 text-green-700">
+                <span className="text-sm font-semibold">El cliente paga</span>
+                <span className="text-2xl font-extrabold">
+                  {tc > 0 ? 'US$' + dolares.toLocaleString('es-MX', { minimumFractionDigits: 2 }) : '—'}
+                </span>
+              </div>
+            </>
+          )}
+
+          {tipoPago === 'Cheque' && (
+            <p className="rounded-xl bg-white/60 px-4 py-3 text-sm text-gray-600">
+              Revisa que el cheque esté a nombre de la empresa y por la cantidad correcta.
+            </p>
+          )}
+
           {(tipoPago === 'SPEI' || tipoPago === 'Credito' || tipoPago === 'Pendiente') && (
             <p className="rounded-xl bg-white/60 px-4 py-3 text-sm text-gray-600">
               {tipoPago === 'SPEI'
                 ? 'Verifica la transferencia antes de liberar el producto.'
                 : tipoPago === 'Credito'
-                  ? 'La venta quedará registrada como crédito pendiente de cobro.'
-                  : 'La venta quedará pendiente de pago.'}
+                  ? 'La venta quedará registrada como crédito pendiente de cobro. Entra al corte de caja cuando registres su pago en Ventas.'
+                  : 'La venta quedará pendiente de pago. Entra al corte de caja cuando registres su pago en Ventas.'}
             </p>
           )}
         </div>

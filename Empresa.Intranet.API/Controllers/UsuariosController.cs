@@ -67,7 +67,9 @@ public class UsuariosController : ControllerBase
                 Id = u.Id,
                 Nombre = u.Nombre,
                 Puesto = u.Puesto,
-                Correo = u.Correo
+                Correo = u.Correo,
+                IdDireccion = u.IdDireccion,
+                Locacion = u.Direccion != null ? u.Direccion.DireccionTexto : null
             })
             .ToListAsync();
 
@@ -79,7 +81,8 @@ public class UsuariosController : ControllerBase
     [Authorize]
     public async Task<IActionResult> GetPerfil()
     {
-        var usuario = await _context.Usuarios.FindAsync(this.IdUsuarioActual());
+        var usuario = await _context.Usuarios.Include(u => u.Direccion)
+            .FirstOrDefaultAsync(u => u.Id == this.IdUsuarioActual());
         if (usuario == null) return NotFound();
 
         return Ok(new UsuarioDto
@@ -87,7 +90,9 @@ public class UsuariosController : ControllerBase
             Id = usuario.Id,
             Nombre = usuario.Nombre,
             Puesto = usuario.Puesto,
-            Correo = usuario.Correo
+            Correo = usuario.Correo,
+            IdDireccion = usuario.IdDireccion,
+            Locacion = usuario.Direccion?.DireccionTexto
         });
     }
 
@@ -293,13 +298,24 @@ public class UsuariosController : ControllerBase
         return NoContent();
     }
 
+    // La locación de un usuario es una dirección activa (de Granjamar: la pantalla solo ofrece esas).
+    private async Task<string?> ValidarLocacionAsync(uint? idDireccion)
+    {
+        if (idDireccion == null) return null;
+        var existe = await _context.Direcciones.AnyAsync(d => d.Id == idDireccion && d.Activo);
+        return existe ? null : "La locación elegida no existe o fue dada de baja";
+    }
+
+    private async Task<string?> NombreLocacionAsync(uint? idDireccion) =>
+        idDireccion == null ? null : (await _context.Direcciones.FindAsync(idDireccion))?.DireccionTexto;
+
     // GET api/usuarios/5
     [HttpGet("{id}")]
     [Authorize]
     [AdminOnly]
     public async Task<IActionResult> GetPorId(uint id)
     {
-        var usuario = await _context.Usuarios.FindAsync(id);
+        var usuario = await _context.Usuarios.Include(u => u.Direccion).FirstOrDefaultAsync(u => u.Id == id);
         if (usuario == null) return NotFound();
 
         return Ok(new UsuarioDto
@@ -307,7 +323,9 @@ public class UsuariosController : ControllerBase
             Id = usuario.Id,
             Nombre = usuario.Nombre,
             Puesto = usuario.Puesto,
-            Correo = usuario.Correo
+            Correo = usuario.Correo,
+            IdDireccion = usuario.IdDireccion,
+            Locacion = usuario.Direccion?.DireccionTexto
         });
     }
 
@@ -330,11 +348,15 @@ public class UsuariosController : ControllerBase
         if (correo != null && !FormatoCorreo.IsMatch(correo))
             return BadRequest(new { mensaje = "El correo electrónico no es válido" });
 
+        var errorLocacion = await ValidarLocacionAsync(dto.IdDireccion);
+        if (errorLocacion != null) return BadRequest(new { mensaje = errorLocacion });
+
         var usuario = new Usuario
         {
             Nombre = dto.Nombre,
             Puesto = dto.Puesto,
             Correo = correo,
+            IdDireccion = dto.IdDireccion,
             Contrasena = BCrypt.Net.BCrypt.HashPassword(dto.Contrasena)
         };
 
@@ -343,7 +365,7 @@ public class UsuariosController : ControllerBase
 
         // Nunca se registra la contraseña en la auditoría.
         await _auditoria.RegistrarAsync("usuarios", usuario.Id.ToString(), "CREAR", null,
-            new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo }, this.IdUsuarioActual());
+            new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locacion = await NombreLocacionAsync(usuario.IdDireccion) }, this.IdUsuarioActual());
 
         return CreatedAtAction(nameof(GetPorId), new { id = usuario.Id },
             new UsuarioDto { Id = usuario.Id, Nombre = usuario.Nombre, Puesto = usuario.Puesto, Correo = usuario.Correo });
@@ -384,12 +406,16 @@ public class UsuariosController : ControllerBase
         if (correo != null && !FormatoCorreo.IsMatch(correo))
             return BadRequest(new { mensaje = "El correo electrónico no es válido" });
 
-        var antes = new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo };
+        var errorLocacion = await ValidarLocacionAsync(dto.IdDireccion);
+        if (errorLocacion != null) return BadRequest(new { mensaje = errorLocacion });
+
+        var antes = new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locacion = await NombreLocacionAsync(usuario.IdDireccion) };
         var cambioContrasena = !string.IsNullOrEmpty(dto.Contrasena);
 
         usuario.Nombre = nombre;
         usuario.Puesto = dto.Puesto.Trim();
         usuario.Correo = correo;
+        usuario.IdDireccion = dto.IdDireccion;
 
         if (cambioContrasena)
             usuario.Contrasena = BCrypt.Net.BCrypt.HashPassword(dto.Contrasena);
@@ -397,7 +423,7 @@ public class UsuariosController : ControllerBase
         await _context.SaveChangesAsync();
 
         await _auditoria.RegistrarAsync("usuarios", id.ToString(), "MODIFICAR", antes,
-            new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, contrasenaCambiada = cambioContrasena },
+            new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locacion = await NombreLocacionAsync(usuario.IdDireccion), contrasenaCambiada = cambioContrasena },
             this.IdUsuarioActual());
 
         return NoContent();

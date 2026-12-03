@@ -37,3 +37,10 @@ export async function enviarNotaPorCorreo(id) {
   const r = await enviarNotaVentaCorreo(id, pdf)
   return r.data.para
 }
+
+// Cobros: pagos/abonos de ventas a crédito o pendientes y corte de caja.
+export const registrarPagoVenta = (id, datos) => api.post(`/Ventas/${id}/pagos`, datos)
+export const cancelarPagoVenta = (idPago) => api.delete(`/Ventas/pagos/${idPago}`)
+export const getCorteCaja = (params) => api.get('/Ventas/corte', { params })
+export const getConfiguracionCorte = () => api.get('/Ventas/corte/configuracion')
+export const guardarFacturasPago = (idPago, datos) => api.put(`/Ventas/pagos/${idPago}/facturas`, datos)

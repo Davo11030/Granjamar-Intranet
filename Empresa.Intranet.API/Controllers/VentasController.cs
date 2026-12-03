@@ -94,7 +94,10 @@ public class VentasController : ControllerBase
                 Usuario = v.HistorialMovimiento.Usuario.Nombre,
                 Total = v.Total,
                 EfectivoRecibido = v.EfectivoRecibido,
-                Estado = v.Estado
+                Estado = v.Estado,
+                Pagado = v.Pagos.Where(p => p.Activo).Sum(p => (decimal?)p.Monto) ?? 0,
+                Saldo = v.Total - (v.Pagos.Where(p => p.Activo).Sum(p => (decimal?)p.Monto) ?? 0),
+                Locacion = v.Direccion != null ? v.Direccion.DireccionTexto : null
             })
             .ToListAsync());
     }
@@ -115,6 +118,9 @@ public class VentasController : ControllerBase
         if (v == null) return NotFound();
 
         var lineas = await LineasVenta(v);
+        var pagos = await _context.PagosVenta.Include(p => p.Usuario)
+            .Where(p => p.IdVenta == id && p.Activo).OrderBy(p => p.Fecha).ToListAsync();
+        var pagado = pagos.Sum(p => p.Monto);
 
         return Ok(new
         {
@@ -131,6 +137,12 @@ public class VentasController : ControllerBase
             v.Descuento,
             v.EfectivoRecibido,
             v.Estado,
+            v.IdDireccion,
+            // Tipo de cambio con que se cobró una venta de contado en dólares (para corregirla con el mismo).
+            TipoCambio = pagos.FirstOrDefault(p => p.DeContado)?.TipoCambio,
+            Pagado = pagado,
+            Saldo = v.Total - pagado,
+            Pagos = pagos.Select(PagoResumen),
             Detalles = lineas
         });
     }
@@ -276,6 +288,295 @@ public class VentasController : ControllerBase
         return Ok(new { para });
     }
 
+    // ── Cobros (corte de caja) ───────────────────────────────────────────────────────────────────────────────────
+
+    // Formas en que se puede cobrar. Crédito y Pendiente no son cobros: la venta queda con saldo hasta que se registre
+    // su pago o abono.
+    private static readonly System.Globalization.CultureInfo Mx = System.Globalization.CultureInfo.GetCultureInfo("es-MX");
+
+    public static readonly string[] FormasCobro = { "Efectivo", "Cheque", "Tarjeta Credito", "Tarjeta Debito", "SPEI", "Dolares" };
+
+    private static string Normalizar(string? texto)
+    {
+        var t = (texto ?? "").Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        return new string(t.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)
+            != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+    }
+
+    private static bool EsDeContado(string? formaPago)
+    {
+        var n = Normalizar(formaPago);
+        return n.Length > 0 && !n.StartsWith("credito") && !n.StartsWith("pendiente");
+    }
+
+    private static bool EsDolares(string? formaPago) => Normalizar(formaPago).StartsWith("dolar");
+
+    // El nombre de la forma de cobro tal como lo usa el corte ("tarjeta débito" → "Tarjeta Debito"); otra forma que no
+    // esté en la lista se guarda tal cual.
+    private static string FormaCanonica(string? formaPago) =>
+        FormasCobro.FirstOrDefault(f => Normalizar(f) == Normalizar(formaPago))
+        ?? (EsDolares(formaPago) ? "Dolares" : (formaPago ?? "").Trim());
+
+    private static string? ValidarTipoCambio(string? formaPago, decimal? tipoCambio) =>
+        EsDolares(formaPago) && (tipoCambio is null or <= 0 or >= 1000)
+            ? "Captura el tipo de cambio del dólar (pesos por dólar)"
+            : null;
+
+    // Locación del usuario que registra (su dirección de Granjamar). Null = sin locación (puede vender de todas).
+    private async Task<Direccion?> LocacionUsuarioAsync()
+    {
+        var usuario = await _context.Usuarios.Include(u => u.Direccion)
+            .FirstOrDefaultAsync(u => u.Id == this.IdUsuarioActual());
+        return usuario?.Direccion is { Activo: true } d ? d : null;
+    }
+
+    // Quien tiene locación solo vende producto que esté en esa dirección.
+    private static string? ValidarLocacion(CrearVentaDto dto, Direccion? locacion) =>
+        locacion != null && dto.Detalles.Any(d => d.IdDireccion != locacion.Id)
+            ? $"Solo puedes vender producto de tu locación ({locacion.DireccionTexto})."
+            : null;
+
+    // Deja el cobro automático de una venta de contado igual a lo que falta por cobrar (total menos los abonos que
+    // tenga). Si la venta pasa a crédito / pendiente, el cobro automático se cancela; los abonos no se tocan.
+    private async Task<string?> SincronizarCobroContadoAsync(Venta venta, string? formaPago, decimal? tipoCambio, DateTime fecha)
+    {
+        var pagos = await _context.PagosVenta.Where(p => p.IdVenta == venta.Id && p.Activo).ToListAsync();
+        var auto = pagos.FirstOrDefault(p => p.DeContado);
+        var abonos = pagos.Where(p => !p.DeContado).Sum(p => p.Monto);
+        if (abonos > venta.Total + 0.005m)
+            return $"La venta ya tiene pagos por {abonos.ToString("C2", Mx)}: el total no puede quedar abajo de eso.";
+        var monto = venta.Total - abonos;
+        if (!EsDeContado(formaPago) || monto <= 0)
+        {
+            if (auto != null) auto.Activo = false;
+            return null;
+        }
+        if (auto == null)
+        {
+            auto = new PagoVenta { IdVenta = venta.Id, Fecha = fecha, IdUsuario = this.IdUsuarioActual(), DeContado = true };
+            _context.PagosVenta.Add(auto);
+        }
+        auto.FormaPago = FormaCanonica(formaPago);
+        auto.Monto = monto;
+        if (EsDolares(formaPago))
+        {
+            auto.TipoCambio = tipoCambio;
+            auto.MontoDolares = Math.Round(monto / tipoCambio!.Value, 2);
+        }
+        else
+        {
+            auto.TipoCambio = null;
+            auto.MontoDolares = null;
+        }
+        return null;
+    }
+
+    private static object PagoResumen(PagoVenta p) => new
+    {
+        p.Id,
+        p.Fecha,
+        p.FormaPago,
+        p.Monto,
+        p.MontoDolares,
+        p.TipoCambio,
+        p.DeContado,
+        Usuario = p.Usuario?.Nombre
+    };
+
+    // GET api/ventas/corte/configuracion — título del formato y tipo de cambio por defecto (Admin → Documentos).
+    [RequierePermiso("ventas", "crear", "ventas/editar", "ventas/ver", "ventas/corte")]
+    [HttpGet("corte/configuracion")]
+    public async Task<IActionResult> GetConfiguracionCorte([FromServices] ConfiguracionDocumentosService documentos)
+    {
+        var c = await documentos.ObtenerAsync(ConfiguracionDocumentosService.CorteCaja);
+        decimal.TryParse(c.GetValueOrDefault("TipoCambio"), System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out var tc);
+        return Ok(new { Titulo = c.GetValueOrDefault("Titulo"), TipoCambio = tc > 0 ? tc : 20m });
+    }
+
+    // GET api/ventas/corte — los cobros del rango (días de Ensenada): ventas de contado y pagos/abonos de créditos,
+    // cada uno con su factura/remisión y la CTA. [idUsuario] = la caja de quien cobró; [idDireccion] = la locación.
+    [RequierePermiso("ventas", "ver", "ventas/corte")]
+    [HttpGet("corte")]
+    public async Task<IActionResult> GetCorte(
+        [FromQuery] DateTime desde, [FromQuery] DateTime hasta, [FromQuery] uint? idUsuario, [FromQuery] uint? idDireccion)
+    {
+        var desdeUtc = ZonaHoraria.InicioDelDiaUtc(desde);
+        var hastaUtc = ZonaHoraria.InicioDelDiaUtc(hasta.Date.AddDays(1));
+        // Con solo el permiso de corte de caja (sin "ver ventas") únicamente se ve la propia caja.
+        if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "ver"))
+            idUsuario = this.IdUsuarioActual();
+
+        var pagos = await _context.PagosVenta
+            .Include(p => p.Usuario)
+            .Include(p => p.Facturas)
+            .Include(p => p.Venta).ThenInclude(v => v.Cliente)
+            .Include(p => p.Venta).ThenInclude(v => v.Direccion)
+            .Where(p => p.Activo && p.Venta.Activo && p.Fecha >= desdeUtc && p.Fecha < hastaUtc
+                     && (idUsuario == null || p.IdUsuario == idUsuario)
+                     && (idDireccion == null || p.Venta.IdDireccion == idDireccion))
+            .OrderBy(p => p.Fecha).ThenBy(p => p.Id)
+            .AsSplitQuery()
+            .ToListAsync();
+
+        return Ok(pagos.Select(p => new
+        {
+            IdPago = p.Id,
+            p.IdVenta,
+            p.Fecha,
+            Cliente = p.Venta.Cliente?.Nombre ?? p.Venta.NombreCliente ?? "Público en general",
+            Usuario = p.Usuario.Nombre,
+            p.FormaPago,
+            p.Monto,
+            p.MontoDolares,
+            p.TipoCambio,
+            p.DeContado,
+            p.Venta.IdDireccion,
+            Locacion = p.Venta.Direccion?.DireccionTexto,
+            Cuenta = p.Cuenta ?? p.Venta.Direccion?.Cuenta,
+            SerieFacturaDefault = p.Venta.Direccion?.SerieFactura,
+            SerieRemisionDefault = p.Venta.Direccion?.SerieRemision,
+            Facturas = p.Facturas.OrderBy(f => f.Orden).Select(f => new
+            {
+                f.SerieFactura, f.Factura, f.SerieRemision, f.Remision, f.Importe
+            })
+        }));
+    }
+
+    // PUT api/ventas/pagos/5/facturas — factura(s), remisión y CTA de un cobro (se capturan en el corte de caja).
+    [RequierePermiso("ventas", "editar", "ventas/corte")]
+    [HttpPut("pagos/{idPago}/facturas")]
+    public async Task<IActionResult> GuardarFacturasPago(uint idPago, [FromBody] GuardarFacturasPagoDto dto)
+    {
+        var pago = await _context.PagosVenta.Include(p => p.Facturas)
+            .FirstOrDefaultAsync(p => p.Id == idPago && p.Activo);
+        if (pago == null) return NotFound(new { mensaje = "El cobro no existe o fue cancelado" });
+        // Con solo el permiso de corte, únicamente los cobros de su propia caja.
+        if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "ver")
+            && !await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "editar")
+            && pago.IdUsuario != this.IdUsuarioActual())
+            return this.SinPermiso();
+        if (dto.Facturas.Count > 30) return BadRequest(new { mensaje = "Demasiadas facturas en un solo cobro" });
+        if (dto.Facturas.Any(f => f.Importe < 0)) return BadRequest(new { mensaje = "El importe parcial no puede ser negativo" });
+
+        static string? Limpio(string? t, int max) =>
+            string.IsNullOrWhiteSpace(t) ? null : (t.Trim().Length > max ? t.Trim()[..max] : t.Trim()).ToUpperInvariant();
+
+        var antes = new
+        {
+            pago.Cuenta,
+            Facturas = pago.Facturas.OrderBy(f => f.Orden).Select(f => $"{f.SerieFactura} {f.Factura} / {f.SerieRemision} {f.Remision} {f.Importe}").ToList()
+        };
+        _context.PagosVentaFactura.RemoveRange(pago.Facturas);
+        var orden = 0;
+        foreach (var f in dto.Facturas)
+        {
+            var linea = new PagoVentaFactura
+            {
+                IdPago = pago.Id,
+                SerieFactura = Limpio(f.SerieFactura, 20),
+                Factura = Limpio(f.Factura, 30),
+                SerieRemision = Limpio(f.SerieRemision, 20),
+                Remision = Limpio(f.Remision, 30),
+                Importe = f.Importe,
+                Orden = orden++
+            };
+            if (linea.SerieFactura == null && linea.Factura == null && linea.SerieRemision == null
+                && linea.Remision == null && linea.Importe == null) continue;
+            _context.PagosVentaFactura.Add(linea);
+        }
+        pago.Cuenta = Limpio(dto.Cuenta, 30);
+        await _context.SaveChangesAsync();
+
+        var despues = await _context.PagosVentaFactura.Where(f => f.IdPago == pago.Id).OrderBy(f => f.Orden)
+            .Select(f => f.SerieFactura + " " + f.Factura + " / " + f.SerieRemision + " " + f.Remision + " " + f.Importe).ToListAsync();
+        await _auditoria.RegistrarAsync("pago_venta", pago.Id.ToString(), "MODIFICAR", antes,
+            new { pago.Cuenta, Facturas = despues, Venta = pago.IdVenta }, this.IdUsuarioActual());
+        return NoContent();
+    }
+
+    // POST api/ventas/5/pagos — pago o abono de una venta a crédito o pendiente. Entra al corte del día del pago.
+    [HttpPost("{id}/pagos")]
+    public async Task<IActionResult> RegistrarPago(uint id, [FromBody] CrearPagoVentaDto dto)
+    {
+        if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "crear")
+            && !await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "editar"))
+            return this.SinPermiso();
+
+        var venta = await _context.Ventas.Include(v => v.HistorialMovimiento)
+            .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
+        if (venta == null) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
+
+        var forma = FormasCobro.FirstOrDefault(f => Normalizar(f) == Normalizar(dto.FormaPago));
+        if (forma == null) return BadRequest(new { mensaje = "Elige la forma de pago" });
+
+        decimal monto;
+        if (forma == "Dolares")
+        {
+            if (dto.TipoCambio is null or <= 0 or >= 1000) return BadRequest(new { mensaje = "Captura el tipo de cambio del dólar" });
+            if (dto.MontoDolares is null or <= 0) return BadRequest(new { mensaje = "Captura cuántos dólares pagó" });
+            monto = Math.Round(dto.MontoDolares.Value * dto.TipoCambio.Value, 2);
+        }
+        else
+        {
+            if (dto.Monto is null or <= 0) return BadRequest(new { mensaje = "El importe del pago debe ser mayor a 0" });
+            monto = Math.Round(dto.Monto.Value, 2);
+        }
+
+        var pagado = await _context.PagosVenta.Where(p => p.IdVenta == id && p.Activo).SumAsync(p => (decimal?)p.Monto) ?? 0;
+        var saldo = venta.Total - pagado;
+        if (saldo <= 0) return BadRequest(new { mensaje = "Esta venta ya está pagada" });
+        if (monto > saldo + 0.01m)
+            return BadRequest(new { mensaje = $"El pago ({monto.ToString("C2", Mx)}) es mayor a lo que falta por pagar ({saldo.ToString("C2", Mx)})" });
+
+        // Fecha: hoy = ahora mismo; un día anterior = ese día al mediodía de Ensenada. No puede ser futura ni antes
+        // de la venta.
+        var hoy = ZonaHoraria.HoyLocal();
+        var dia = dto.Fecha?.Date ?? hoy;
+        if (dia > hoy) return BadRequest(new { mensaje = "La fecha del pago no puede ser futura" });
+        var diaVenta = TimeZoneInfo.ConvertTimeFromUtc(
+            DateTime.SpecifyKind(venta.HistorialMovimiento!.FechaRegistro, DateTimeKind.Utc), ZonaHoraria.Zona).Date;
+        if (dia < diaVenta) return BadRequest(new { mensaje = "La fecha del pago no puede ser anterior a la venta" });
+        var fecha = dia == hoy ? DateTime.UtcNow : ZonaHoraria.InicioDelDiaUtc(dia).AddHours(12);
+
+        var pago = new PagoVenta
+        {
+            IdVenta = id,
+            Fecha = fecha,
+            IdUsuario = this.IdUsuarioActual(),
+            FormaPago = forma,
+            Monto = monto,
+            MontoDolares = forma == "Dolares" ? dto.MontoDolares : null,
+            TipoCambio = forma == "Dolares" ? dto.TipoCambio : null,
+            DeContado = false
+        };
+        _context.PagosVenta.Add(pago);
+        await _context.SaveChangesAsync();
+
+        await _auditoria.RegistrarAsync("pago_venta", pago.Id.ToString(), "CREAR", null,
+            new { Venta = id, pago.FormaPago, pago.Monto, pago.MontoDolares, pago.TipoCambio, Dia = dia.ToString("yyyy-MM-dd") },
+            this.IdUsuarioActual());
+        return Ok(new { pago.Id, Saldo = saldo - monto });
+    }
+
+    // DELETE api/ventas/pagos/5 — cancela un pago/abono registrado por error (sale del corte). El cobro de una venta
+    // de contado no se cancela aquí: se corrige la venta.
+    [HttpDelete("pagos/{idPago}")]
+    public async Task<IActionResult> CancelarPago(uint idPago)
+    {
+        if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "editar"))
+            return this.SinPermiso();
+        var pago = await _context.PagosVenta.FirstOrDefaultAsync(p => p.Id == idPago && p.Activo);
+        if (pago == null) return NotFound(new { mensaje = "El pago no existe o ya fue cancelado" });
+        if (pago.DeContado)
+            return BadRequest(new { mensaje = "Es el cobro de una venta de contado: para cambiarlo corrige la venta" });
+        pago.Activo = false;
+        await _context.SaveChangesAsync();
+        await _auditoria.RegistrarAsync("pago_venta", pago.Id.ToString(), "ELIMINAR",
+            new { Venta = pago.IdVenta, pago.FormaPago, pago.Monto }, null, this.IdUsuarioActual());
+        return NoContent();
+    }
+
     // Una venta nunca puede llevar kilos <= 0 (un renglón negativo SUMARÍA inventario), ni total
     // negativo, ni quedar sin renglones.
     private static string? ValidarDetallesVenta(CrearVentaDto dto)
@@ -341,6 +642,10 @@ public class VentasController : ControllerBase
             return this.SinPermiso();
         var errorDetalles = ValidarDetallesVenta(dto) ?? await ValidarPreciosAsync(dto);
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
+        var locacion = await LocacionUsuarioAsync();
+        var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;
+        var errorCobro = ValidarLocacion(dto, locacion) ?? ValidarTipoCambio(formaPago, dto.TipoCambio);
+        if (errorCobro != null) return BadRequest(new { mensaje = errorCobro });
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("venta"));
         if (tipoMovimiento == null)
@@ -408,10 +713,15 @@ public class VentasController : ControllerBase
             Total = dto.Total,
             Descuento = dto.Descuento is > 0 ? dto.Descuento : null,
             EfectivoRecibido = dto.EfectivoRecibido,
-            Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente entrega" : dto.Estado
+            Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente entrega" : dto.Estado,
+            IdDireccion = locacion?.Id ?? dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault()
         };
 
         _context.Ventas.Add(venta);
+        await _context.SaveChangesAsync();
+
+        // Venta de contado: su cobro entra al corte de caja de hoy. A crédito / pendiente: hasta que se registre su pago.
+        await SincronizarCobroContadoAsync(venta, formaPago, dto.TipoCambio, historial.FechaRegistro);
         await _context.SaveChangesAsync();
 
         // Producto de una empresa en consignación → solicitud de compra para esa empresa.
@@ -433,6 +743,10 @@ public class VentasController : ControllerBase
             return this.SinPermiso();
         var errorDetalles = ValidarDetallesVenta(dto) ?? await ValidarPreciosAsync(dto);
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
+        var locacion = await LocacionUsuarioAsync();
+        var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;
+        var errorCobro = ValidarLocacion(dto, locacion) ?? ValidarTipoCambio(formaPago, dto.TipoCambio);
+        if (errorCobro != null) return BadRequest(new { mensaje = errorCobro });
         var venta = await _context.Ventas
             .Include(v => v.HistorialMovimiento)
                 .ThenInclude(h => h!.DetallesMovimiento)
@@ -510,8 +824,13 @@ public class VentasController : ControllerBase
         venta.Descuento = dto.Descuento is > 0 ? dto.Descuento : null;
         venta.EfectivoRecibido = dto.EfectivoRecibido;
         if (!string.IsNullOrWhiteSpace(dto.Estado)) venta.Estado = dto.Estado;
+        if (venta.IdDireccion == null) venta.IdDireccion = locacion?.Id ?? dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault();
         // La venta sigue siendo del cajero que la cobró (así no se sale de su corte de caja); quién la
         // corrigió queda en la auditoría.
+
+        // El cobro de contado se ajusta al nuevo total / forma de pago (conserva su fecha y su factura).
+        var errorPagos = await SincronizarCobroContadoAsync(venta, formaPago, dto.TipoCambio, DateTime.UtcNow);
+        if (errorPagos != null) return BadRequest(new { mensaje = errorPagos });
 
         await _context.SaveChangesAsync();
         await _pedidos.SincronizarAsync("Venta", venta.Id, "Cliente", await DestinoVentaAsync(dto.IdCliente, venta.NombreCliente),
@@ -573,6 +892,9 @@ public class VentasController : ControllerBase
         }
 
         venta.Activo = false;
+        // Sus cobros salen del corte de caja.
+        foreach (var pago in await _context.PagosVenta.Where(p => p.IdVenta == venta.Id && p.Activo).ToListAsync())
+            pago.Activo = false;
         await _context.SaveChangesAsync();
         await _pedidos.AnularPendientesAsync("Venta", venta.Id);
 

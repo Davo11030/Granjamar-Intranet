@@ -54,6 +54,12 @@ public class ConfiguracionDocumentosController : ControllerBase
         var invalidas = dto.Valores.Keys.Where(k => definicion.Campos.All(c => c.Clave != k)).ToList();
         if (invalidas.Count > 0) return BadRequest(new { mensaje = $"Campo desconocido: {string.Join(", ", invalidas)}" });
 
+        if (documento == ConfiguracionDocumentosService.CorteCaja
+            && dto.Valores.TryGetValue("TipoCambio", out var tc) && !string.IsNullOrWhiteSpace(tc)
+            && (!decimal.TryParse(tc.Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var tcValor)
+                || tcValor <= 0 || tcValor >= 1000))
+            return BadRequest(new { mensaje = "El tipo de cambio debe ser un número mayor a 0 (por ejemplo 20.00)" });
+
         var antes = await _config.ObtenerAsync(documento);
         var guardados = await _context.ConfiguracionDocumentos.Where(c => c.Documento == documento).ToListAsync();
         foreach (var (clave, valor) in dto.Valores)

@@ -23,6 +23,8 @@ import {
   quitarPermiso,
   crearPermiso,
 } from '../../api/permisos'
+import { getEmpresas, getDirecciones } from '../../api/destinos'
+import { idsEmpresaPermitidos } from '../../utils/ubicaciones'
 import { formatearFechaHora } from '../../utils/fecha'
 import { avisar } from '../../utils/avisoCarga'
 
@@ -61,8 +63,10 @@ export default function Usuarios() {
   const [sel, setSel] = useState(null)
   const [permisosUsuario, setPermisosUsuario] = useState([])
   const [guardando, setGuardando] = useState(false)
-  const [form, setForm] = useState({ nombre: '', puesto: '', contrasena: '', correo: '' })
-  const [formEdit, setFormEdit] = useState({ id: null, nombre: '', puesto: '', correo: '', contrasena: '' })
+  const [form, setForm] = useState({ nombre: '', puesto: '', contrasena: '', correo: '', idDireccion: '' })
+  const [formEdit, setFormEdit] = useState({ id: null, nombre: '', puesto: '', correo: '', contrasena: '', idDireccion: '' })
+  // Locaciones: las direcciones de la empresa interna (Granjamar). Definen de dónde vende cada usuario.
+  const [locaciones, setLocaciones] = useState([])
   const [formP, setFormP] = useState({ modulo: '', accion: '', descripcion: '' })
   const [baja, setBaja] = useState(null) // usuario que se va a dar de baja
 
@@ -77,6 +81,14 @@ export default function Usuarios() {
       .finally(() => setCargando(false))
   }
   useEffect(cargar, [])
+  useEffect(() => {
+    Promise.all([getEmpresas(), getDirecciones()])
+      .then(([e, d]) => {
+        const internas = idsEmpresaPermitidos(e.data, { interna: true })
+        setLocaciones(d.data.filter((x) => internas.has(Number(x.idEmpresa))))
+      })
+      .catch(avisar('No se pudieron cargar las locaciones'))
+  }, [])
 
   const resolverSolicitud = async (id, accion) => {
     try {
@@ -124,10 +136,10 @@ export default function Usuarios() {
       return toast.advertencia('La contraseña debe tener al menos 4 caracteres')
     setGuardando(true)
     try {
-      await crearUsuario({ ...form, nombre: form.nombre.trim(), idUsuario: actual?.id })
+      await crearUsuario({ ...form, nombre: form.nombre.trim(), idDireccion: form.idDireccion ? Number(form.idDireccion) : null, idUsuario: actual?.id })
       toast.exito('Usuario creado')
       setModalUsuario(false)
-      setForm({ nombre: '', puesto: '', contrasena: '', correo: '' })
+      setForm({ nombre: '', puesto: '', contrasena: '', correo: '', idDireccion: '' })
       cargar()
     } catch (e) {
       toast.error(e.response?.data?.mensaje || 'No se pudo crear el usuario')
@@ -137,7 +149,7 @@ export default function Usuarios() {
   }
 
   const abrirEditar = (u) => {
-    setFormEdit({ id: u.id, nombre: u.nombre || '', puesto: u.puesto || '', correo: u.correo || '', contrasena: '' })
+    setFormEdit({ id: u.id, nombre: u.nombre || '', puesto: u.puesto || '', correo: u.correo || '', contrasena: '', idDireccion: u.idDireccion ? String(u.idDireccion) : '' })
     setModalEditar(true)
   }
 
@@ -153,6 +165,7 @@ export default function Usuarios() {
         puesto: formEdit.puesto,
         correo: formEdit.correo,
         contrasena: formEdit.contrasena || '',
+        idDireccion: formEdit.idDireccion ? Number(formEdit.idDireccion) : null,
       })
       toast.exito('Usuario actualizado')
       setModalEditar(false)
@@ -266,6 +279,7 @@ export default function Usuarios() {
                   <th className="italic">Usuario</th>
                   <th>Puesto</th>
                   <th>Correo</th>
+                  <th>Locación</th>
                   <th aria-hidden="true" />
                 </tr>
               </thead>
@@ -275,6 +289,7 @@ export default function Usuarios() {
                     <td className="font-semibold">{u.nombre}</td>
                     <td className="capitalize">{u.puesto || '—'}</td>
                     <td className="text-sm text-gray-500">{u.correo || '—'}</td>
+                    <td className="text-sm">{u.locacion || <span className="text-gray-400">Todas</span>}</td>
                     <td className="text-right whitespace-nowrap">
                       <button className="gm-pill mr-2" onClick={() => abrirEditar(u)}>
                         Editar
@@ -292,7 +307,7 @@ export default function Usuarios() {
                 ))}
                 {datos.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="!py-12 text-center text-gray-400">
+                    <td colSpan={5} className="!py-12 text-center text-gray-400">
                       {errorCarga ? 'No se pudo cargar la información. Recarga la página para intentar de nuevo.' : 'Sin usuarios registrados'}
                     </td>
                   </tr>
@@ -331,6 +346,20 @@ export default function Usuarios() {
             <span className="text-sm font-semibold text-teal">Correo electrónico</span>
             <input type="email" className="gm-input mt-1" placeholder="opcional" value={form.correo} onChange={(e) => setForm({ ...form, correo: e.target.value })} />
           </label>
+          <label className="block">
+            <span className="text-sm font-semibold text-teal">Locación</span>
+            <select className="gm-input mt-1" value={form.idDireccion} onChange={(e) => setForm({ ...form, idDireccion: e.target.value })}>
+              <option value="">Todas (sin locación fija)</option>
+              {locaciones.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.direccion} — {l.municipio}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-xs text-gray-500">
+              Sus ventas solo toman producto de esta dirección y su corte lleva sus series de factura y remisión y su CTA.
+            </span>
+          </label>
         </div>
         <div className="mt-8 flex justify-between">
           <button className="gm-btn-cancelar" onClick={() => setModalUsuario(false)}>
@@ -365,6 +394,20 @@ export default function Usuarios() {
           <label className="block">
             <span className="text-sm font-semibold text-teal">Correo electrónico</span>
             <input type="email" className="gm-input mt-1" placeholder="opcional" value={formEdit.correo} onChange={(e) => setFormEdit({ ...formEdit, correo: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="text-sm font-semibold text-teal">Locación</span>
+            <select className="gm-input mt-1" value={formEdit.idDireccion} onChange={(e) => setFormEdit({ ...formEdit, idDireccion: e.target.value })}>
+              <option value="">Todas (sin locación fija)</option>
+              {locaciones.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.direccion} — {l.municipio}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-xs text-gray-500">
+              Sus ventas solo toman producto de esta dirección y su corte lleva sus series de factura y remisión y su CTA.
+            </span>
           </label>
           <label className="block">
             <span className="text-sm font-semibold text-teal">Nueva contraseña</span>

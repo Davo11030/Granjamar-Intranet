@@ -35,11 +35,16 @@ public class DireccionesController : ControllerBase
             item.Municipio,
             item.CodigoPostal,
             item.Segmento,
+            item.SerieFactura,
+            item.SerieRemision,
+            item.Cuenta,
             Empresa = empresa?.Nombre
         };
     }
 
     private static string? LimpiarSegmento(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    private static string? Corto(string? s, int max) =>
+        string.IsNullOrWhiteSpace(s) ? null : (s.Trim().Length > max ? s.Trim()[..max] : s.Trim()).ToUpperInvariant();
     private static string? LimpiarCp(string? cp) => string.IsNullOrWhiteSpace(cp) ? null : cp.Trim();
 
     [HttpGet]
@@ -55,6 +60,9 @@ public class DireccionesController : ControllerBase
                 Municipio = d.Municipio,
                 CodigoPostal = d.CodigoPostal,
                 Segmento = d.Segmento,
+                SerieFactura = d.SerieFactura,
+                SerieRemision = d.SerieRemision,
+                Cuenta = d.Cuenta,
                 IdEmpresa = d.IdEmpresa,
                 Empresa = d.Empresa != null ? d.Empresa.Nombre : null
             })
@@ -75,6 +83,9 @@ public class DireccionesController : ControllerBase
             Municipio = item.Municipio,
             CodigoPostal = item.CodigoPostal,
             Segmento = item.Segmento,
+            SerieFactura = item.SerieFactura,
+            SerieRemision = item.SerieRemision,
+            Cuenta = item.Cuenta,
             IdEmpresa = item.IdEmpresa,
             Empresa = item.Empresa?.Nombre
         });
@@ -93,6 +104,9 @@ public class DireccionesController : ControllerBase
             Municipio = dto.Municipio,
             CodigoPostal = LimpiarCp(dto.CodigoPostal),
             Segmento = LimpiarSegmento(dto.Segmento),
+            SerieFactura = Corto(dto.SerieFactura, 20),
+            SerieRemision = Corto(dto.SerieRemision, 20),
+            Cuenta = Corto(dto.Cuenta, 30),
             IdEmpresa = dto.IdEmpresa
         };
         _context.Direcciones.Add(item);
@@ -122,6 +136,9 @@ public class DireccionesController : ControllerBase
         item.Municipio = dto.Municipio;
         item.CodigoPostal = LimpiarCp(dto.CodigoPostal);
         item.Segmento = LimpiarSegmento(dto.Segmento);
+        item.SerieFactura = Corto(dto.SerieFactura, 20);
+        item.SerieRemision = Corto(dto.SerieRemision, 20);
+        item.Cuenta = Corto(dto.Cuenta, 30);
         item.IdEmpresa = dto.IdEmpresa;
         await _context.SaveChangesAsync();
 
@@ -146,6 +163,10 @@ public class DireccionesController : ControllerBase
             .SumAsync(u => (decimal?)u.CantidadKilos) ?? 0;
         if (kilos > 0)
             return BadRequest(new { mensaje = $"No se puede dar de baja: la dirección todavía tiene {kilos:N2} kg en inventario." });
+
+        var usuarios = await _context.Usuarios.CountAsync(u => u.Activo && u.IdDireccion == id);
+        if (usuarios > 0)
+            return BadRequest(new { mensaje = $"No se puede dar de baja: {usuarios} usuario(s) tienen esta dirección como su locación. Cámbiales la locación en Admin → Usuarios." });
 
         var datosAnteriores = await Snapshot(item);
 

@@ -148,6 +148,8 @@ public async Task<IActionResult> GetTodos() =>
     {
         if (direcciones == null) return;
         static string? Limpio(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        static string? Clave(string? s, int max) =>
+            string.IsNullOrWhiteSpace(s) ? null : (s.Trim().Length > max ? s.Trim()[..max] : s.Trim()).ToUpperInvariant();
         foreach (var d in direcciones)
         {
             if (d.Id == null)
@@ -159,21 +161,26 @@ public async Task<IActionResult> GetTodos() =>
                     Municipio = d.Municipio.Trim(),
                     CodigoPostal = Limpio(d.CodigoPostal),
                     Segmento = Limpio(d.Segmento),
+                    SerieFactura = Clave(d.SerieFactura, 20),
+                    SerieRemision = Clave(d.SerieRemision, 20),
+                    Cuenta = Clave(d.Cuenta, 30),
                     IdEmpresa = idEmpresa
                 };
                 _context.Direcciones.Add(nueva);
                 await _context.SaveChangesAsync();
                 await _auditoria.RegistrarAsync("direcciones", nueva.Id.ToString(), "CREAR", null,
-                    new { nueva.Id, nueva.DireccionTexto, nueva.Estado, nueva.Municipio, nueva.CodigoPostal, nueva.Segmento, nueva.IdEmpresa },
+                    new { nueva.Id, nueva.DireccionTexto, nueva.Estado, nueva.Municipio, nueva.CodigoPostal, nueva.Segmento, nueva.SerieFactura, nueva.SerieRemision, nueva.Cuenta, nueva.IdEmpresa },
                     this.IdUsuarioActual());
                 continue;
             }
             var existente = await _context.Direcciones.FirstAsync(x => x.Id == d.Id);
-            var antes = new { existente.DireccionTexto, existente.Estado, existente.Municipio, existente.CodigoPostal, existente.Segmento };
+            var antes = new { existente.DireccionTexto, existente.Estado, existente.Municipio, existente.CodigoPostal, existente.Segmento,
+                existente.SerieFactura, existente.SerieRemision, existente.Cuenta };
             var despues = new
             {
                 DireccionTexto = d.Direccion.Trim(), Estado = d.Estado.Trim(), Municipio = d.Municipio.Trim(),
-                CodigoPostal = Limpio(d.CodigoPostal), Segmento = Limpio(d.Segmento)
+                CodigoPostal = Limpio(d.CodigoPostal), Segmento = Limpio(d.Segmento),
+                SerieFactura = Clave(d.SerieFactura, 20), SerieRemision = Clave(d.SerieRemision, 20), Cuenta = Clave(d.Cuenta, 30)
             };
             if (antes.Equals(despues)) continue; // sin cambios: no se toca ni se registra
             existente.DireccionTexto = despues.DireccionTexto;
@@ -181,6 +188,9 @@ public async Task<IActionResult> GetTodos() =>
             existente.Municipio = despues.Municipio;
             existente.CodigoPostal = despues.CodigoPostal;
             existente.Segmento = despues.Segmento;
+            existente.SerieFactura = despues.SerieFactura;
+            existente.SerieRemision = despues.SerieRemision;
+            existente.Cuenta = despues.Cuenta;
             await _context.SaveChangesAsync();
             await _auditoria.RegistrarAsync("direcciones", existente.Id.ToString(), "MODIFICAR", antes, despues, this.IdUsuarioActual());
         }

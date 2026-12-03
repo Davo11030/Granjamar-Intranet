@@ -18,7 +18,9 @@ import {
 import { avisar } from '../../utils/avisoCarga'
 
 const TIPOS = ['INTERNA', 'Resguardo', 'Consignacion', 'Cliente', 'Proveedor']
-const DIR_VACIA = { estado: '', municipio: '', direccion: '', codigoPostal: '', segmento: '' }
+const DIR_VACIA = { estado: '', municipio: '', direccion: '', codigoPostal: '', segmento: '', serieFactura: '', serieRemision: '', cuenta: '' }
+// Las direcciones de la empresa interna (Granjamar) son locaciones de venta: llevan las series y la CTA del corte de caja.
+const esInternaTipo = (tipo, nombre) => (tipo || '').toLowerCase() === 'interna' || /granjamar/i.test(nombre || '')
 const FORM = { nombre: '', rfc: '', tipo: 'INTERNA', urlLogo: '', direcciones: [{ ...DIR_VACIA }] }
 
 export default function Empresas() {
@@ -61,7 +63,7 @@ export default function Empresas() {
     setEditando(empresa)
     // Al editar, las direcciones que ya tiene entran al formulario (con su id) para poder modificarlas; las nuevas se agregan aparte.
     const existentes = empresa
-      ? (dirPorEmpresa[String(empresa.id)] || []).map((d) => ({ id: d.id, direccion: d.direccion || '', municipio: d.municipio || '', estado: d.estado || '', codigoPostal: d.codigoPostal || '', segmento: d.segmento || '' }))
+      ? (dirPorEmpresa[String(empresa.id)] || []).map((d) => ({ id: d.id, direccion: d.direccion || '', municipio: d.municipio || '', estado: d.estado || '', codigoPostal: d.codigoPostal || '', segmento: d.segmento || '', serieFactura: d.serieFactura || '', serieRemision: d.serieRemision || '', cuenta: d.cuenta || '' }))
       : []
     setForm(
       empresa
@@ -99,6 +101,9 @@ export default function Empresas() {
           municipio: d.municipio.trim(),
           codigoPostal: (d.codigoPostal || '').trim() || null,
           segmento: (d.segmento || '').trim() || null,
+          serieFactura: (d.serieFactura || '').trim() || null,
+          serieRemision: (d.serieRemision || '').trim() || null,
+          cuenta: (d.cuenta || '').trim() || null,
         })),
       }
       if (editando) await actualizarEmpresa(editando.id, payload)
@@ -206,6 +211,11 @@ export default function Empresas() {
                                         {' '}
                                         — {d.municipio}, {d.estado}
                                       </span>
+                                      {(d.serieFactura || d.serieRemision || d.cuenta) && (
+                                        <span className="ml-2 text-xs text-gray-500">
+                                          Factura {d.serieFactura || '—'} · Remisión {d.serieRemision || '—'} · CTA {d.cuenta || '—'}
+                                        </span>
+                                      )}
                                     </span>
                                     {puede('direcciones', 'eliminar') && (
                                       <button
@@ -258,7 +268,7 @@ export default function Empresas() {
         abierto={modal}
         onCerrar={() => setModal(false)}
         titulo={editando ? 'Editar empresa' : 'Nueva empresa'}
-        ancho="max-w-xl"
+        ancho="max-w-4xl"
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="block sm:col-span-2">
@@ -293,7 +303,7 @@ export default function Empresas() {
           </div>
           <div className="space-y-2">
             {form.direcciones.map((d, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-2">
+              <div key={i} className={`flex flex-wrap items-center gap-2 ${esInternaTipo(form.tipo, form.nombre) ? 'rounded-xl bg-gray-50 p-2' : ''}`}>
                 <input
                   className="gm-input w-52 py-1.5"
                   placeholder="Dirección"
@@ -327,6 +337,35 @@ export default function Empresas() {
                   value={d.segmento || ''}
                   onChange={(e) => setDir(i, { segmento: e.target.value })}
                 />
+                {esInternaTipo(form.tipo, form.nombre) && (
+                  <div className="flex basis-full flex-wrap items-center gap-2 pl-1">
+                    <span className="text-xs font-semibold text-gray-500">Corte de caja:</span>
+                    <input
+                      className="gm-input w-32 py-1.5 uppercase"
+                      placeholder="Serie factura"
+                      title="Serie de la factura que sale por defecto en el corte de caja (ej. ENS)"
+                      maxLength={20}
+                      value={d.serieFactura || ''}
+                      onChange={(e) => setDir(i, { serieFactura: e.target.value })}
+                    />
+                    <input
+                      className="gm-input w-32 py-1.5 uppercase"
+                      placeholder="Serie remisión"
+                      title="Serie de la remisión que sale por defecto en el corte de caja (ej. REMS)"
+                      maxLength={20}
+                      value={d.serieRemision || ''}
+                      onChange={(e) => setDir(i, { serieRemision: e.target.value })}
+                    />
+                    <input
+                      className="gm-input w-24 py-1.5"
+                      placeholder="CTA"
+                      title="Cuenta del depósito que sale por defecto en el corte de caja (ej. 8794)"
+                      maxLength={30}
+                      value={d.cuenta || ''}
+                      onChange={(e) => setDir(i, { cuenta: e.target.value })}
+                    />
+                  </div>
+                )}
                 {!d.id && (form.direcciones.length > 1 || editando) && (
                   <button
                     className="text-cancelar"
@@ -343,6 +382,8 @@ export default function Empresas() {
           </div>
           <p className="mt-2 text-xs text-gray-400">
             {editando ? 'Modifica las direcciones que ya tiene o agrega nuevas.' : 'Deja una dirección vacía si no quieres agregar ninguna ahora.'}
+            {esInternaTipo(form.tipo, form.nombre) &&
+              ' Cada dirección es una locación de venta: su serie de factura, serie de remisión y CTA salen por defecto en el corte de caja.'}
           </p>
         </div>
 
