@@ -60,6 +60,8 @@ public class AppDbContext : DbContext
     public DbSet<Permiso> Permisos { get; set; }
 public DbSet<UsuarioPermiso> UsuariosPermiso { get; set; }
     public DbSet<SolicitudContrasena> SolicitudesContrasena { get; set; }
+    public DbSet<MovimientoResguardo> MovimientosResguardo { get; set; }
+    public DbSet<MovimientoResguardoDetalle> MovimientosResguardoDetalle { get; set; }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -178,6 +180,43 @@ public DbSet<UsuarioPermiso> UsuariosPermiso { get; set; }
             e.HasIndex(p => p.Fecha);
             e.HasOne(p => p.Venta).WithMany(v => v.Pagos).HasForeignKey(p => p.IdVenta).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(p => p.Usuario).WithMany().HasForeignKey(p => p.IdUsuario).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<MovimientoResguardo>(e =>
+        {
+            e.ToTable("movimiento_resguardo");
+            e.Property(m => m.Tipo).HasMaxLength(20);
+            e.Property(m => m.HoraCita).HasMaxLength(10);
+            e.Property(m => m.Autoriza).HasMaxLength(100);
+            e.Property(m => m.Compania).HasMaxLength(100);
+            e.Property(m => m.PlacasCaja).HasMaxLength(30);
+            e.Property(m => m.PlacasTracto).HasMaxLength(30);
+            e.Property(m => m.Chofer).HasMaxLength(100);
+            e.Property(m => m.Transporte).HasMaxLength(100);
+            e.Property(m => m.Factura).HasMaxLength(50);
+            e.Property(m => m.Observaciones).HasMaxLength(1000);
+            e.Property(m => m.FechaRequerida).HasColumnType("date");
+            e.HasIndex(m => new { m.IdEmpresa, m.Tipo });
+            e.HasIndex(m => m.IdHistorialMovimiento);
+            e.HasIndex(m => m.IdCompra);
+            e.HasOne(m => m.Empresa).WithMany().HasForeignKey(m => m.IdEmpresa).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(m => m.HistorialMovimiento).WithMany().HasForeignKey(m => m.IdHistorialMovimiento).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(m => m.Compra).WithMany().HasForeignKey(m => m.IdCompra).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(m => m.DireccionDestino).WithMany().HasForeignKey(m => m.IdDireccionDestino).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<MovimientoResguardoDetalle>(e =>
+        {
+            e.ToTable("movimiento_resguardo_detalle");
+            e.Property(d => d.CodigoProducto).HasMaxLength(450);
+            e.Property(d => d.Descripcion).HasMaxLength(200);
+            e.Property(d => d.Almacenaje).HasMaxLength(20);
+            e.Property(d => d.CajasPorTarima).HasPrecision(18, 2);
+            e.Property(d => d.Tarimas).HasPrecision(18, 2);
+            e.Property(d => d.Cajas).HasPrecision(18, 2);
+            e.Property(d => d.Kilos).HasPrecision(18, 3);
+            e.Property(d => d.PrecioKilo).HasPrecision(18, 2);
+            e.HasOne(d => d.Movimiento).WithMany(m => m.Detalles).HasForeignKey(d => d.IdMovimiento).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(d => d.Existencia).WithMany().HasForeignKey(d => d.IdExistencia).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(d => d.DireccionOrigen).WithMany().HasForeignKey(d => d.IdDireccionOrigen).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<PagoVentaFactura>(e =>
         {
@@ -514,5 +553,6 @@ modelBuilder.Entity<UsuarioPermiso>()
         modelBuilder.Entity<SolicitudContrasena>().Property(x => x.FechaResolucion).HasConversion(utcOpcional);
         modelBuilder.Entity<Visitante>().Property(x => x.Fecha).HasConversion(utcOpcional);
         modelBuilder.Entity<PagoVenta>().Property(x => x.Fecha).HasConversion(utc);
+        modelBuilder.Entity<MovimientoResguardo>().Property(x => x.FechaCancelacion).HasConversion(utcOpcional);
     }
 }

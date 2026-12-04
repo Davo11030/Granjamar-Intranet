@@ -1,6 +1,7 @@
 import { diaLocal } from './fecha'
 import plantillaUrl from '../assets/formato-corte-caja.xlsx?url'
 import logoUrl from '../assets/logo-granjamar.png'
+import { hojaAPdf, imprimirPdf, insertarRenglones as insertarRenglonesHoja, leerComoDataUrl, valorDe } from './hojaPdf'
 
 // Corte de caja con el formato de depósitos a bancos: un renglón por cobro (venta de contado o pago/abono de un
 // crédito) con su tipo de pago, factura, remisión, CTA, dólares, parcial, depósito y saldo acumulado. Lo usan la
@@ -114,28 +115,6 @@ const COLUMNA_TIPO = { CH: 'G', EFE: 'H', TC: 'I', TD: 'J', SPEI: 'K' }
 // Logo a la derecha del título, como en el corte impreso. col/row empiezan en 0 y aceptan fracción; ext en pixeles.
 const LOGO = { col: 14.4, row: 1.15, width: 85, height: 76 }
 
-const colNum = (l) => [...l].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
-const colLetra = (n) => {
-  let s = ''
-  while (n > 0) {
-    const m = (n - 1) % 26
-    s = String.fromCharCode(65 + m) + s
-    n = Math.floor((n - 1) / 26)
-  }
-  return s
-}
-const leerRango = (txt) => {
-  const [a, b = a] = txt.split(':')
-  const p = (x) => {
-    const m = /^([A-Z]+)(\d+)$/.exec(x)
-    return [colNum(m[1]), Number(m[2])]
-  }
-  const [l, t] = p(a)
-  const [r, b2] = p(b)
-  return { t, l, b: b2, r }
-}
-const textoRango = ({ t, l, b, r }) => `${colLetra(l)}${t}:${colLetra(r)}${b}`
-
 // "2026-11-30" (o fecha con hora de la API) → fecha de Excel (sin hora).
 const fechaExcel = (f) => {
   const dia = /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : diaLocal(f)
@@ -148,14 +127,6 @@ const numeroOTexto = (s) => {
   if (!t) return null
   return /^[1-9]\d{0,14}$/.test(t) ? Number(t) : t
 }
-const leerComoDataUrl = (blob) =>
-  new Promise((resolve, reject) => {
-    const r = new FileReader()
-    r.onload = () => resolve(r.result)
-    r.onerror = reject
-    r.readAsDataURL(blob)
-  })
-
 // Un estilo nuevo por celda: las celdas del formato comparten objetos de estilo y no se deben tocar entre sí.
 const poner = (ws, dir, valor, estilo) => {
   const c = ws.getCell(dir)
@@ -165,13 +136,7 @@ const poner = (ws, dir, valor, estilo) => {
 }
 
 // Inserta renglones de cobros antes del renglón de total, recorriendo las celdas combinadas de abajo.
-function insertarRenglones(ws, extra) {
-  const ultimo = PRIMERA + RENGLONES - 1
-  const abajo = ws.model.merges.map(leerRango).filter((m) => m.t > ultimo)
-  abajo.forEach((m) => ws.unMergeCells(textoRango(m)))
-  ws.duplicateRow(ultimo, extra, true)
-  abajo.forEach((m) => ws.mergeCells(textoRango({ ...m, t: m.t + extra, b: m.b + extra })))
-}
+const insertarRenglones = (ws, extra) => insertarRenglonesHoja(ws, PRIMERA + RENGLONES - 1, extra)
 
 async function llenarFormato(corte, info) {
   const { default: ExcelJS } = await import('exceljs')
@@ -300,26 +265,8 @@ export async function descargarCorteExcel(corte, info) {
 }
 
 // ── PDF: dibuja la hoja llena tal como se imprime en Excel (carta vertical, una hoja de ancho) ─────────────────────
-const anchoPx = (w) => (w == null ? 64 : w < 1 ? Math.round(w * 12) : Math.round(w * 7 + 5))
-const colorDe = (c, porDefecto) => {
-  if (!c) return porDefecto
-  if (c.argb) {
-    const h = c.argb.slice(-6)
-    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))
-  }
-  // Colores del tema del formato: 0 blanco, 1 negro, 3 azul (con tinte 0.8 es el azul claro de los encabezados).
-  if (c.theme === 0) return [255, 255, 255]
-  if (c.theme === 1) return [0, 0, 0]
-  if (c.theme === 3) return c.tint > 0.5 ? [184, 213, 240] : [14, 40, 65]
-  return porDefecto
-}
-const valorDe = (v) => {
-  if (v && typeof v === 'object' && !(v instanceof Date)) {
-    if ('result' in v || 'formula' in v) return v.result ?? 0 // ExcelJS no guarda el resultado cuando es 0
-    if (v.richText) return v.richText.map((x) => x.text).join('')
-  }
-  return v
-}
+// Colores del tema del formato: 3 azul (con tinte 0.8 es el azul claro de los encabezados).
+const temaCorte = (c) => (c.theme === 3 ? (c.tint > 0.5 ? [184, 213, 240] : [14, 40, 65]) : null)
 // Texto como lo muestra Excel con el formato de número de la celda.
 function mostrar(valor, fmt = '') {
   const v = valorDe(valor)
@@ -337,151 +284,14 @@ function mostrar(valor, fmt = '') {
 
 async function construirPdf(corte, info) {
   const { ws, ultimaFila, logo } = await llenarFormato(corte, info)
-  const { jsPDF } = await import('jspdf')
-  const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' })
-  const ANCHO = doc.internal.pageSize.getWidth()
-  const ALTO = doc.internal.pageSize.getHeight()
-  const MARGEN = 0.315 * 72
-  const NC = 22 // A … V
-  const anchos = Array.from({ length: NC }, (_, i) => anchoPx(ws.getColumn(i + 1).width) * 0.75)
-  const esc = Math.min(1, (ANCHO - 2 * MARGEN) / anchos.reduce((a, b) => a + b, 0))
-  const xs = [null, (ANCHO - anchos.reduce((a, b) => a + b, 0) * esc) / 2]
-  for (let c = 1; c <= NC; c++) xs[c + 1] = xs[c] + anchos[c - 1] * esc
-  const alto = (r) => (ws.getRow(r).height || 15) * esc
-
-  // Renglones por página
-  const ys = []
-  const pagina = []
-  let y = MARGEN
-  let p = 0
-  for (let r = 1; r <= ultimaFila; r++) {
-    if (y + alto(r) > ALTO - MARGEN && r > 1) {
-      p++
-      y = MARGEN
-    }
-    ys[r] = y
-    pagina[r] = p
-    y += alto(r)
-  }
-
-  // Celdas combinadas
-  const combinada = {}
-  for (const m of ws.model.merges.map(leerRango))
-    for (let r = m.t; r <= m.b; r++) for (let c = m.l; c <= m.r; c++) combinada[`${r},${c}`] = m
-  const caja = (r, c) => {
-    const m = combinada[`${r},${c}`]
-    if (!m) return { x: xs[c], y: ys[r], w: xs[c + 1] - xs[c], h: alto(r) }
-    let h = 0
-    for (let k = m.t; k <= Math.min(m.b, ultimaFila) && pagina[k] === pagina[m.t]; k++) h += alto(k)
-    return { x: xs[m.l], y: ys[m.t], w: xs[m.r + 1] - xs[m.l], h }
-  }
-  const esPrincipal = (r, c) => {
-    const m = combinada[`${r},${c}`]
-    return !m || (m.t === r && m.l === c)
-  }
-
-  const linea = (x1, y1, x2, y2, lado) => {
-    const estilo = lado.style
-    doc.setDrawColor(...colorDe(lado.color, [0, 0, 0]))
-    doc.setLineDashPattern(estilo === 'dotted' || estilo === 'hair' ? [0.6, 0.8] : estilo?.startsWith('dash') ? [2, 1] : [], 0)
-    doc.setLineWidth({ hair: 0.3, thin: 0.45, medium: 1.1, thick: 1.6, double: 0.35 }[estilo] ?? 0.45)
-    doc.line(x1, y1, x2, y2)
-  }
-
-  const paginas = Math.max(...pagina.slice(1))
-  for (let pg = 0; pg <= paginas; pg++) {
-    if (pg > 0) doc.addPage()
-    const filas = []
-    for (let r = 1; r <= ultimaFila; r++) if (pagina[r] === pg) filas.push(r)
-
-    // 1) Rellenos
-    for (const r of filas)
-      for (let c = 1; c <= NC; c++) {
-        if (!esPrincipal(r, c)) continue
-        const f = ws.getCell(r, c).fill
-        if (f?.type !== 'pattern' || f.pattern !== 'solid') continue
-        const color = colorDe(f.fgColor, null)
-        if (!color || color.every((x) => x === 255)) continue
-        const b = caja(r, c)
-        doc.setFillColor(...color)
-        doc.rect(b.x, b.y, b.w, b.h, 'F')
-      }
-
-    // 2) Texto
-    for (const r of filas)
-      for (let c = 1; c <= NC; c++) {
-        if (!esPrincipal(r, c)) continue
-        const celda = ws.getCell(r, c)
-        const v = mostrar(celda.value, celda.numFmt || '')
-        if (!v) continue
-        const b = caja(r, c)
-        const fuente = celda.font || {}
-        let tam = (fuente.size || 11) * esc
-        doc.setFont('helvetica', fuente.bold ? 'bold' : 'normal')
-        doc.setFontSize(tam)
-        doc.setTextColor(...colorDe(fuente.color, [0, 0, 0]))
-        const al = celda.alignment || {}
-        const vert = al.vertical || 'bottom'
-        const base = () =>
-          vert === 'top' ? b.y + tam * 0.9 : vert === 'middle' || vert === 'center' ? b.y + b.h / 2 + tam * 0.35 : b.y + b.h - tam * 0.25
-        const pad = 2 * esc
-        if (v.texto === '•') {
-          doc.setFillColor(0, 0, 0)
-          doc.circle(b.x + b.w / 2, b.y + b.h / 2, Math.max(0.8, tam * 0.13), 'F')
-          continue
-        }
-        let horiz = al.horizontal
-        if (!horiz || horiz === 'general') horiz = v.numero || v.pesos ? 'right' : 'left'
-        // Disponible: el texto alineado a la izquierda se sale a las celdas vacías de la derecha (como en Excel).
-        let disponible = b.w - 2 * pad
-        if (horiz === 'left' && !combinada[`${r},${c}`] && !v.pesos)
-          for (let k = c + 1; k <= NC && !combinada[`${r},${k}`] && valorDe(ws.getCell(r, k).value) == null; k++)
-            disponible += xs[k + 1] - xs[k]
-        if (v.pesos) disponible -= doc.getTextWidth('$ ')
-        while (doc.getTextWidth(v.texto) > disponible && tam > 3) doc.setFontSize((tam -= 0.2))
-        const yb = base()
-        if (v.pesos) {
-          doc.text('$', b.x + pad, yb)
-          doc.text(v.texto, b.x + b.w - pad - (v.texto === '-' ? doc.getTextWidth('00') : 0), yb, { align: 'right' })
-        } else if (horiz === 'center' || horiz === 'centerContinuous' || horiz === 'fill' || horiz === 'justify')
-          doc.text(v.texto, b.x + b.w / 2, yb, { align: 'center' })
-        else if (horiz === 'right') doc.text(v.texto, b.x + b.w - pad, yb, { align: 'right' })
-        else doc.text(v.texto, b.x + pad, yb)
-      }
-
-    // 3) Bordes (sin las líneas internas de las celdas combinadas)
-    for (const r of filas)
-      for (let c = 1; c <= NC; c++) {
-        const borde = ws.getCell(r, c).border
-        if (!borde) continue
-        const m = combinada[`${r},${c}`]
-        const x1 = xs[c]
-        const x2 = xs[c + 1]
-        const y1 = ys[r]
-        const y2 = ys[r] + alto(r)
-        const d = 1.1 * esc + 0.4
-        const lados = [
-          ['top', !m || r === m.t, (o) => [x1, y1 + o, x2, y1 + o]],
-          ['bottom', !m || r === m.b, (o) => [x1, y2 - o, x2, y2 - o]],
-          ['left', !m || c === m.l, (o) => [x1 + o, y1, x1 + o, y2]],
-          ['right', !m || c === m.r, (o) => [x2 - o, y1, x2 - o, y2]],
-        ]
-        for (const [nombre, exterior, coords] of lados) {
-          const lado = borde[nombre]
-          if (!lado?.style || !exterior) continue
-          linea(...coords(0), lado)
-          if (lado.style === 'double') linea(...coords(d), lado)
-        }
-      }
-
-    if (pg === 0 && logo) {
-      const cx = (col) => xs[Math.floor(col) + 1] + (col % 1) * anchos[Math.floor(col)] * esc
-      const ry = (row) => ys[Math.floor(row) + 1] + (row % 1) * alto(Math.floor(row) + 1)
-      doc.addImage(logo, 'PNG', cx(LOGO.col), ry(LOGO.row), LOGO.width * 0.75 * esc, LOGO.height * 0.75 * esc)
-    }
-  }
-  doc.setLineDashPattern([], 0)
-  return doc
+  return hojaAPdf(ws, {
+    ultimaFila,
+    columnas: 22, // A … V
+    orientacion: 'portrait',
+    mostrar,
+    tema: temaCorte,
+    imagenes: logo ? [{ data: logo, formato: 'PNG', ...LOGO }] : [],
+  })
 }
 
 export async function descargarCortePdf(corte, info) {
@@ -493,18 +303,5 @@ export async function descargarCortePdf(corte, info) {
 
 // Imprime el mismo PDF (en un marco oculto, sin abrir otra pestaña).
 export async function imprimirCorte(corte, info) {
-  const doc = await construirPdf(corte, info)
-  const url = URL.createObjectURL(doc.output('blob'))
-  const marco = document.createElement('iframe')
-  marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
-  marco.src = url
-  marco.onload = () => {
-    marco.contentWindow?.focus()
-    marco.contentWindow?.print()
-    setTimeout(() => {
-      URL.revokeObjectURL(url)
-      marco.remove()
-    }, 60000)
-  }
-  document.body.appendChild(marco)
+  imprimirPdf(await construirPdf(corte, info))
 }

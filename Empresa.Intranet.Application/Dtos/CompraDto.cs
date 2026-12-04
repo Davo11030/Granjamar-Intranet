@@ -13,6 +13,10 @@ public class ComprasDto
     public string? Estado { get; set; }
     // Las entradas de una empresa en consignación se editan desde su propio menú.
     public string? FolioEmpresa { get; set; }
+    // Entradas que vienen de una empresa de resguardo (BBR): "Salida" (producto nuestro que regresa) o "Compra"
+    // (producto del resguardo que se les compró). Se modifican y cancelan desde la bitácora del resguardo.
+    public string? TipoResguardo { get; set; }
+    public uint? FolioResguardo { get; set; }
 }
 
 // Cambiar únicamente el estado de una compra ya registrada, sin tocar sus detalles/existencias.

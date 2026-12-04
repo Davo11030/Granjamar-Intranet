@@ -18,6 +18,7 @@ public class ConfiguracionDocumentosService
     public const string Carta = "Carta";
     public const string NotaVenta = "NotaVenta";
     public const string CorteCaja = "CorteCaja";
+    public const string CitasResguardo = "CitasResguardo";
 
     public static readonly DefinicionDocumento[] Definiciones =
     {
@@ -69,6 +70,11 @@ public class ConfiguracionDocumentosService
         {
             new CampoDocumento("Titulo", "Título", "Va arriba del formato.", "GRANJAMAR"),
             new CampoDocumento("TipoCambio", "Tipo de cambio del dólar", "Pesos por dólar con que se cobra en dólares. Solo el admin lo cambia aquí; quien registra la venta o el abono no puede modificarlo.", "20.00"),
+        }),
+        new(CitasResguardo, "Solicitud de citas (resguardo)", "Formato de la bitácora de resguardo (BBR): salidas a Conpaq, entradas al resguardo y compras de producto (PDF y Excel). Las fechas, productos y transporte salen de cada movimiento.", new[]
+        {
+            new CampoDocumento("Cliente", "Cliente", "Va en el renglón CLIENTE del encabezado.", "GRANJAMAR S. DE R.L. DE C.V."),
+            new CampoDocumento("Autoriza", "Autoriza (predeterminado)", "Se propone al capturar cada movimiento; ahí se puede cambiar.", "HECTOR CASTAÑOS"),
         }),
         new(PedidoMercancia, "Pedido de mercancía (consignación)", "Imagen del pedido que se manda a la empresa en consignación.", new[]
         {

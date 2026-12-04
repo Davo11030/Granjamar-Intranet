@@ -35,8 +35,6 @@ export const crearExistencia = (datos) =>
 
 export const getPedimentosPorProducto = (codigoProducto) =>
   api.get(`/Existencias/pedimentos/${codigoProducto}`)
-// Traspaso Conpaq → resguardo (baja origen, sube destino y deja el registro interno de salida).
-export const traspasoResguardo = (datos) => api.post('/UbicacionProducto/traspaso-resguardo', datos)
 
 // Historial de un producto dentro de una empresa de resguardo (todos sus lotes).
 // Llega por páginas (del movimiento más reciente al más viejo): { total, pagina, porPagina, movimientos }.
@@ -54,5 +52,3 @@ export const getHistorialEmpresa = (idEmpresa, codigoProducto, pagina = 1, porPa
 // Ajuste de inventario de un lote en una bodega: { kilosContados, motivo }. Devuelve { registro, diferencia }.
 export const ajustarInventario = (idUbicacion, datos) => api.post(`/UbicacionProducto/${idUbicacion}/ajuste`, datos)
 
-// Regreso resguardo → Conpaq: { idOrigen (ubicación en el resguardo), idDireccionDestino (bodega de Conpaq), kilos }.
-export const regresoResguardo = (datos) => api.post('/UbicacionProducto/regreso-resguardo', datos)

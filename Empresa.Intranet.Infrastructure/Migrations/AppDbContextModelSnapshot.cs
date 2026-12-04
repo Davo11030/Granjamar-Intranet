@@ -799,6 +799,157 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.ToTable("marca_tractocamion", (string)null);
                 });
 
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.MovimientoResguardo", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Autoriza")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Chofer")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Compania")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Factura")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("FechaCancelacion")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("FechaRequerida")
+                        .HasColumnType("date");
+
+                    b.Property<string>("HoraCita")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<long?>("IdCompra")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IdDireccionDestino")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IdEmpresa")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IdHistorialMovimiento")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("IdUsuarioCancelacion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Observaciones")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("PlacasCaja")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("PlacasTracto")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Transporte")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdCompra");
+
+                    b.HasIndex("IdDireccionDestino");
+
+                    b.HasIndex("IdHistorialMovimiento");
+
+                    b.HasIndex("IdEmpresa", "Tipo");
+
+                    b.ToTable("movimiento_resguardo", (string)null);
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.MovimientoResguardoDetalle", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Almacenaje")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal?>("Cajas")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("CajasPorTarima")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CodigoProducto")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Descripcion")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<long?>("IdDireccionOrigen")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IdExistencia")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("IdMovimiento")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Kilos")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("Lote")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal?>("PrecioKilo")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("Tarimas")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdDireccionOrigen");
+
+                    b.HasIndex("IdExistencia");
+
+                    b.HasIndex("IdMovimiento");
+
+                    b.ToTable("movimiento_resguardo_detalle", (string)null);
+                });
+
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PagoVenta", b =>
                 {
                     b.Property<long>("Id")
@@ -2028,6 +2179,66 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Navigation("Usuario");
                 });
 
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.MovimientoResguardo", b =>
+                {
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Compras", "Compra")
+                        .WithMany()
+                        .HasForeignKey("IdCompra")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Direccion", "DireccionDestino")
+                        .WithMany()
+                        .HasForeignKey("IdDireccionDestino")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Empresa", "Empresa")
+                        .WithMany()
+                        .HasForeignKey("IdEmpresa")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Empresa.Intranet.Domain.Entities.HistorialMovimiento", "HistorialMovimiento")
+                        .WithMany()
+                        .HasForeignKey("IdHistorialMovimiento")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Compra");
+
+                    b.Navigation("DireccionDestino");
+
+                    b.Navigation("Empresa");
+
+                    b.Navigation("HistorialMovimiento");
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.MovimientoResguardoDetalle", b =>
+                {
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Direccion", "DireccionOrigen")
+                        .WithMany()
+                        .HasForeignKey("IdDireccionOrigen")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Existencia", "Existencia")
+                        .WithMany()
+                        .HasForeignKey("IdExistencia")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Empresa.Intranet.Domain.Entities.MovimientoResguardo", "Movimiento")
+                        .WithMany("Detalles")
+                        .HasForeignKey("IdMovimiento")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DireccionOrigen");
+
+                    b.Navigation("Existencia");
+
+                    b.Navigation("Movimiento");
+                });
+
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PagoVenta", b =>
                 {
                     b.HasOne("Empresa.Intranet.Domain.Entities.Usuario", "Usuario")
@@ -2572,6 +2783,11 @@ namespace Empresa.Intranet.Infrastructure.Migrations
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.MarcaTractocamion", b =>
                 {
                     b.Navigation("Tractocamiones");
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.MovimientoResguardo", b =>
+                {
+                    b.Navigation("Detalles");
                 });
 
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PagoVenta", b =>

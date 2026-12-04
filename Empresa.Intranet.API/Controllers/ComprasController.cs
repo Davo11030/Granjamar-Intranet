@@ -100,7 +100,9 @@ public class ComprasController : ControllerBase
                 NumeroContenedor = c.NumeroContenedor,
                 UrlFactura = c.UrlFactura,
                 Estado = c.Estado,
-                FolioEmpresa = c.FolioEmpresa
+                FolioEmpresa = c.FolioEmpresa,
+                TipoResguardo = _context.MovimientosResguardo.Where(m => m.IdCompra == c.Id).Select(m => m.Tipo).FirstOrDefault(),
+                FolioResguardo = _context.MovimientosResguardo.Where(m => m.IdCompra == c.Id).Select(m => (uint?)m.Id).FirstOrDefault()
             })
             .ToListAsync());
 
@@ -114,9 +116,11 @@ public class ComprasController : ControllerBase
             .Include(c => c.HistorialMovimiento!.DetallesMovimiento).ThenInclude(d => d.Existencia).ThenInclude(ex => ex!.Producto).ThenInclude(p => p.Especie)
             .Include(c => c.HistorialMovimiento!.DetallesMovimiento).ThenInclude(d => d.Existencia).ThenInclude(ex => ex!.DocumentoOrigen).ThenInclude(doc => doc!.DocumentoTipo)
             .Include(c => c.HistorialMovimiento!.DetallesMovimiento).ThenInclude(d => d.DetalleTransporte)
+            .Include(c => c.HistorialMovimiento!.DetallesMovimiento).ThenInclude(d => d.Direccion!).ThenInclude(dir => dir.Empresa)
             .FirstOrDefaultAsync(c => c.Id == id && c.Activo);
 
         if (c == null) return NotFound();
+        var resguardo = await _context.MovimientosResguardo.AsNoTracking().FirstOrDefaultAsync(m => m.IdCompra == c.Id);
 
         return Ok(new
         {
@@ -133,10 +137,15 @@ public class ComprasController : ControllerBase
             c.NumeroContenedor,
             c.UrlFactura,
             c.Estado,
+            TipoResguardo = resguardo?.Tipo,
+            FolioResguardo = resguardo?.Id,
             // Cada renglón trae su propio documento de origen (pedimento O factura, mismo
             // mecanismo — Existencia.DocumentoOrigen) porque una misma entrada puede traer más
             // de un pedimento/factura, uno distinto por producto/lote.
-            Detalles = c.HistorialMovimiento.DetallesMovimiento.Select(d => new
+            // Una salida del resguardo trae también la baja del resguardo en su registro: aquí solo va lo que entró a Conpaq.
+            Detalles = c.HistorialMovimiento.DetallesMovimiento
+                .Where(d => d.Direccion?.Empresa == null || !string.Equals(d.Direccion.Empresa.Tipo, "resguardo", StringComparison.OrdinalIgnoreCase))
+                .Select(d => new
             {
                 d.Id,
                 d.IdDireccion,
@@ -420,17 +429,9 @@ public class ComprasController : ControllerBase
         return Ok(historial);
     }
 
-    // ¿Este lote ya lo usa algo más (otro movimiento, un embarque, producción)? Entonces no se puede cambiar de producto
-    // ni de bodega, ni quitar.
-    // Las ventas y los embarques cancelados ya devolvieron sus kilos, así que no cuentan como uso.
-    private async Task<bool> LoteEnUsoAsync(uint idExistencia, uint idDetalle) =>
-        await _context.DetallesMovimiento.AnyAsync(x => x.IdExistencia == idExistencia && x.Id != idDetalle
-            && !_context.Ventas.Any(v => v.IdHistorial == x.IdHistorial && !v.Activo)
-            && !_context.Embarques.Any(e => e.IdHistorial == x.IdHistorial && !e.Activo))
-        || await _context.SolicitudesDetalle.AnyAsync(x => x.IdExistencia == idExistencia && x.Embarque.Activo)
-        || await _context.ProduccionInventario.AnyAsync(x => x.Activo && x.IdExistencia == idExistencia)
-        || await _context.ProduccionReporte.AnyAsync(x => x.Activo && (x.IdExistenciaOrigen == idExistencia || x.IdExistenciaSalida == idExistencia || x.IdExistenciaExtra == idExistencia))
-        || await _context.SolicitudesProduccion.AnyAsync(x => x.Activo && x.IdExistencia == idExistencia);
+    // ¿Este lote ya lo usa algo más? (ver Servicios/LotesEnUso)
+    private Task<bool> LoteEnUsoAsync(uint idExistencia, uint idDetalle) =>
+        Empresa.Intranet.API.Servicios.LotesEnUso.LoteEnUsoAsync(_context, idExistencia, idDetalle);
 
     // PUT api/compras/5 — modifica una entrada ya cargada a Conpaq. Los renglones que ya existían se modifican EN SU LUGAR
     // (el lote sigue siendo el mismo para embarques, documentos y producción): lote, costo, caducidad, documento y kilos
@@ -453,6 +454,8 @@ public class ComprasController : ControllerBase
         if (compra == null) return NotFound();
         if (compra.FolioEmpresa != null)
             return BadRequest(new { mensaje = "Las entradas de una empresa en consignación se modifican desde su menú de Consignación" });
+        if (await _context.MovimientosResguardo.AnyAsync(m => m.IdCompra == compra.Id))
+            return BadRequest(new { mensaje = "Esta entrada viene del resguardo: se cancela desde la bitácora de su empresa de resguardo y se vuelve a capturar" });
 
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("compra"));
@@ -611,6 +614,8 @@ public class ComprasController : ControllerBase
         if (compra == null) return NotFound();
         if (compra.FolioEmpresa != null)
             return BadRequest(new { mensaje = "Las entradas de una empresa en consignación se cancelan desde su menú de Consignación" });
+        if (await _context.MovimientosResguardo.AnyAsync(m => m.IdCompra == compra.Id))
+            return BadRequest(new { mensaje = "Esta entrada viene del resguardo: se cancela desde la bitácora de su empresa de resguardo" });
 
         // Solo se cancela si ninguno de sus lotes se ha movido (venta, embarque, producción…): si no, el
         // inventario quedaría en negativo y esos movimientos apuntarían a un lote que ya no existe.

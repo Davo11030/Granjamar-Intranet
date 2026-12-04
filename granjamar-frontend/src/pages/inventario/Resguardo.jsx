@@ -6,12 +6,10 @@ import PageHeader from '../../components/PageHeader'
 import Buscador from '../../components/Buscador'
 import Paginacion from '../../components/Paginacion'
 import Cargando from '../../components/Cargando'
-import Modal from '../../components/Modal'
 import AgregarBoton from '../../components/AgregarBoton'
-import { useToast } from '../../context/ToastContext'
 import usePaginacion from '../../hooks/usePaginacion'
-import { getUbicacionesPorEmpresa, getUbicaciones, getProductos, traspasoResguardo, regresoResguardo } from '../../api/inventario'
-import { getEmpresas, getDirecciones } from '../../api/destinos'
+import { getUbicacionesPorEmpresa, getProductos } from '../../api/inventario'
+import { getEmpresas } from '../../api/destinos'
 import { avisar } from '../../utils/avisoCarga'
 
 const kg = (n) =>
@@ -24,23 +22,12 @@ export default function InventarioResguardo() {
   const { IdEmpresa, idEmpresa } = useParams()
   const empresaId = IdEmpresa || idEmpresa
   const navigate = useNavigate()
-  const toast = useToast()
 
   const [datos, setDatos] = useState([])
   const [empresa, setEmpresa] = useState(null)
   const [productos, setProductos] = useState({})
   const [cargando, setCargando] = useState(true)
   const [busqueda, setBusqueda] = useState('')
-
-  // modal "Producto" — traspaso: el producto ya lo tenemos en Conpaq (inventario local)
-  // y aquí solo se traslada su custodia a la empresa de resguardo.
-  const [modal, setModal] = useState(false)
-  // 'ida' = Conpaq → resguardo; 'regreso' = resguardo → Conpaq.
-  const [sentido, setSentido] = useState('ida')
-  const [origenes, setOrigenes] = useState([])
-  const [direcciones, setDirecciones] = useState([])
-  const [form, setForm] = useState({ idOrigen: '', idDireccion: '', cantidadKilos: '' })
-  const [guardando, setGuardando] = useState(false)
 
   const cargar = () => {
     setCargando(true)
@@ -54,59 +41,6 @@ export default function InventarioResguardo() {
       .finally(() => setCargando(false))
   }
   useEffect(cargar, [empresaId])
-
-  const abrirModal = (nuevoSentido = 'ida') => {
-    setSentido(nuevoSentido)
-    setForm({ idOrigen: '', idDireccion: '', cantidadKilos: '' })
-    setOrigenes([])
-    setDirecciones([])
-    setModal(true)
-    Promise.all([getUbicaciones(), getEmpresas(), getDirecciones()])
-      .then(([ubs, emps, dirs]) => {
-        const interna = emps.data.find(
-          (e) => e.tipo?.toLowerCase() === 'interna' || /granjamar/i.test(e.nombre),
-        )
-        const deEmpresa = (id) => (x) => id != null && String(x.idEmpresa) === String(id)
-        if (nuevoSentido === 'regreso') {
-          setOrigenes(ubs.data.filter((u) => deEmpresa(empresaId)(u) && Number(u.cantidadKilos) > 0))
-          setDirecciones((dirs.data || []).filter(deEmpresa(interna?.id)))
-        } else {
-          setOrigenes(ubs.data.filter((u) => deEmpresa(interna?.id)(u) && Number(u.cantidadKilos) > 0))
-          setDirecciones((dirs.data || []).filter(deEmpresa(empresaId)))
-        }
-      })
-      .catch(avisar('No se pudieron cargar los catálogos'))
-  }
-  const regreso = sentido === 'regreso'
-  const nombreResguardo = empresa?.nombre || 'resguardo'
-
-  const origenSel = origenes.find((o) => String(o.id) === String(form.idOrigen))
-
-  const guardarProducto = async () => {
-    if (!origenSel) return toast.advertencia(regreso ? 'Selecciona el lote a regresar' : 'Selecciona el producto de Conpaq a trasladar')
-    if (!form.idDireccion) return toast.advertencia(regreso ? 'Selecciona la bodega de Conpaq destino' : 'Selecciona la bodega de resguardo destino')
-    const cant = Number(form.cantidadKilos)
-    if (!cant || cant <= 0) return toast.advertencia('Ingresa una cantidad de kilos a trasladar')
-    if (cant > Number(origenSel.cantidadKilos))
-      return toast.advertencia(`Solo hay ${kg(origenSel.cantidadKilos)} kg disponibles en ${regreso ? nombreResguardo : 'Conpaq'}`)
-
-    setGuardando(true)
-    try {
-      const enviar = regreso ? regresoResguardo : traspasoResguardo
-      const r = await enviar({ idOrigen: origenSel.id, idDireccionDestino: Number(form.idDireccion), kilos: cant })
-      toast.exito(
-        regreso
-          ? `Regreso registrado (#${r.data.registro}): ${kg(cant)} kg de ${nombreResguardo} a Conpaq`
-          : `Traspaso registrado (salida #${r.data.registro}): ${kg(cant)} kg a ${nombreResguardo}`,
-      )
-      setModal(false)
-      cargar()
-    } catch (e) {
-      toast.error(e.response?.data?.mensaje || 'No se pudo registrar el traspaso')
-    } finally {
-      setGuardando(false)
-    }
-  }
 
   // Un solo renglón por producto (suma de todos sus lotes y bodegas): el detalle por lote
   // vive en el Historial del producto.
@@ -165,14 +99,24 @@ export default function InventarioResguardo() {
               className="w-80 max-w-full"
             />
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm font-semibold text-teal">Valor total: {money(valorTotal)}</span>
+            <button className="gm-pill" onClick={() => navigate(`/inventario/resguardo/${empresaId}/bitacora`)}>
+              Bitácora
+            </button>
             {puede('inventario', 'editar') && datos.some((d) => Number(d.cantidadKilos) > 0) && (
-              <button className="gm-pill" onClick={() => abrirModal('regreso')}>
-                Regresar a Conpaq
+              <button className="gm-pill" onClick={() => navigate(`/inventario/resguardo/${empresaId}/salida`)}>
+                Salida a Conpaq
               </button>
             )}
-            {puede('inventario', 'editar') && <AgregarBoton onClick={() => abrirModal('ida')}>Producto</AgregarBoton>}
+            {puede('compras', 'crear') && (
+              <button className="gm-pill" onClick={() => navigate(`/inventario/resguardo/${empresaId}/compra`)}>
+                Compra de producto
+              </button>
+            )}
+            {puede('inventario', 'editar') && (
+              <AgregarBoton onClick={() => navigate(`/inventario/resguardo/${empresaId}/entrada`)}>Producto</AgregarBoton>
+            )}
           </div>
         </div>
 
@@ -229,85 +173,6 @@ export default function InventarioResguardo() {
         )}
       </div>
 
-      <Modal abierto={modal} onCerrar={() => setModal(false)} titulo={regreso ? 'Regresar producto a Conpaq' : 'Trasladar producto a resguardo'}
-        ancho="max-w-lg"
-      >
-        <p className="mb-4 text-sm text-gray-500">
-          {regreso
-            ? `Selecciona qué lote y cuántos kilos salen de ${nombreResguardo} y regresan a una bodega de Conpaq.`
-            : `El resguardo es un traspaso de nuestro inventario local (Conpaq): selecciona qué producto y cuántos kilos salen de Conpaq hacia ${nombreResguardo}.`}
-        </p>
-        <div className="space-y-4">
-          <label className="block">
-            <span className="text-sm font-semibold text-gray-700">{regreso ? `Lote en ${nombreResguardo}` : 'Producto en Conpaq'}</span>
-            <select
-              className="gm-input mt-1"
-              value={form.idOrigen}
-              onChange={(e) => setForm({ ...form, idOrigen: e.target.value, cantidadKilos: '' })}
-            >
-              <option value="">Selecciona…</option>
-              {origenes.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.codigoProducto} — Lote {o.lote}{o.numeroDocumento ? ` · ${o.numeroDocumento}` : ""} (disponible: {kg(o.cantidadKilos)} kg)
-                </option>
-              ))}
-            </select>
-            {origenes.length === 0 && (
-              <span className="gm-error">
-                {regreso ? 'No hay lotes con kilos en este resguardo.' : 'No hay existencias con stock en Conpaq para trasladar.'}
-              </span>
-            )}
-          </label>
-
-          <label className="block">
-            <span className="text-sm font-semibold text-gray-700">Bodega de {regreso ? 'Conpaq' : nombreResguardo} destino</span>
-            <select
-              className="gm-input mt-1"
-              value={form.idDireccion}
-              onChange={(e) => setForm({ ...form, idDireccion: e.target.value })}
-            >
-              <option value="">Selecciona…</option>
-              {direcciones.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.direccion} {d.municipio ? `— ${d.municipio}` : ''}
-                </option>
-              ))}
-            </select>
-            {direcciones.length === 0 && (
-              <span className="gm-error">
-                {regreso ? 'Conpaq' : nombreResguardo} no tiene direcciones. Agrégalas en Empresas o en Otros → Destinos.
-              </span>
-            )}
-          </label>
-
-          <label className="block">
-            <span className="text-sm font-semibold text-gray-700">Kilos a trasladar</span>
-            <input
-              type="number"
-              min="0"
-              max={origenSel ? Number(origenSel.cantidadKilos) : undefined}
-              step="0.01"
-              className="gm-input mt-1"
-              value={form.cantidadKilos}
-              onChange={(e) => setForm({ ...form, cantidadKilos: e.target.value })}
-            />
-            {origenSel && (
-              <span className="mt-1 block text-xs text-gray-400">
-                Disponible en {regreso ? nombreResguardo : 'Conpaq'}: {kg(origenSel.cantidadKilos)} kg
-              </span>
-            )}
-          </label>
-        </div>
-
-        <div className="flex justify-end gap-4 mt-8">
-          <button className="gm-btn-cancelar" onClick={() => setModal(false)}>
-            Cancelar
-          </button>
-          <button className="gm-btn-guardar" onClick={guardarProducto} disabled={guardando}>
-            {guardando ? 'Guardando…' : 'Guardar'}
-          </button>
-        </div>
-      </Modal>
     </Layout>
   )
 }

@@ -95,6 +95,9 @@ export default function Entradas() {
   }
 
   const tipoEntrada = (d) => {
+    // Las que vienen de una empresa de resguardo (BBR) se capturan y cancelan desde su bitácora.
+    if (d.tipoResguardo === 'Salida') return `Salida de resguardo (folio ${d.folioResguardo})`
+    if (d.tipoResguardo === 'Compra') return `Compra en resguardo (folio ${d.folioResguardo})`
     const ne = (d.numeroEmbarque || '').trim()
     if (ne.toUpperCase() === 'TRASPASO') return 'Traspaso'
     if (ne) return 'Importación'
@@ -104,7 +107,11 @@ export default function Entradas() {
   const filtrados = datos
     .filter((d) => {
       const q = busqueda.toLowerCase()
-      return (d.empresa || '').toLowerCase().includes(q) || (d.numeroEmbarque || '').toLowerCase().includes(q)
+      return (
+        (d.empresa || '').toLowerCase().includes(q) ||
+        (d.numeroEmbarque || '').toLowerCase().includes(q) ||
+        tipoEntrada(d).toLowerCase().includes(q)
+      )
     })
     .sort((a, b) => new Date(b.fechaRegistro) - new Date(a.fechaRegistro) || b.id - a.id)
   const { datosPaginados, pagina, setPagina, total, porPagina } = usePaginacion(filtrados, 20)
@@ -177,12 +184,12 @@ export default function Entradas() {
                           >
                             Visualizar
                           </button>
-                          {puede('compras', 'editar') && !d.folioEmpresa && (
+                          {puede('compras', 'editar') && !d.folioEmpresa && !d.tipoResguardo && (
                             <button className="gm-pill" onClick={() => navigate(`/entradas/${d.id}/editar`)}>
                               Editar
                             </button>
                           )}
-                          {puede('compras', 'eliminar') && !d.folioEmpresa && (
+                          {puede('compras', 'eliminar') && !d.folioEmpresa && !d.tipoResguardo && (
                             <button className="gm-pill text-red-600" onClick={() => setCancelar(d)}>
                               Cancelar
                             </button>

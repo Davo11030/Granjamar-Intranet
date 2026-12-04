@@ -225,171 +225,7 @@ public async Task<IActionResult> GetTodos(
 
         return NoContent();
     }
-    // Traspaso de Conpaq (inventario propio) a una empresa de resguardo. Todo en una transacción:
-    // baja el origen, sube el destino y deja UN registro interno (HistorialMovimiento) con su salida
-    // de Conpaq y su entrada al resguardo — el número de ese registro es la "salida" del historial.
-    [HttpPost("traspaso-resguardo")]
-    public async Task<IActionResult> TraspasoResguardo([FromBody] TraspasoResguardoDto dto)
-    {
-        var rechazo = await ValidarEdicion(dto.Kilos);
-        if (rechazo != null) return rechazo;
-        if (dto.Kilos <= 0) return BadRequest(new { mensaje = "Indica los kilos a trasladar" });
-
-        var origen = await _context.UbicacionesProducto
-            .Include(u => u.Direccion).ThenInclude(d => d.Empresa)
-            .FirstOrDefaultAsync(u => u.Id == dto.IdOrigen);
-        if (origen == null) return BadRequest(new { mensaje = "No existe esa ubicación de origen" });
-        var empresaOrigen = origen.Direccion.Empresa;
-        if (empresaOrigen == null
-            || !(string.Equals(empresaOrigen.Tipo, "interna", StringComparison.OrdinalIgnoreCase)
-                 || empresaOrigen.Nombre.Contains("granjamar", StringComparison.OrdinalIgnoreCase)))
-            return BadRequest(new { mensaje = "El origen debe ser inventario de Conpaq" });
-        if (dto.Kilos > origen.CantidadKilos)
-            return BadRequest(new { mensaje = $"Solo hay {origen.CantidadKilos:0.##} kg disponibles en Conpaq" });
-
-        var destino = await _context.Direcciones.Include(d => d.Empresa)
-            .FirstOrDefaultAsync(d => d.Id == dto.IdDireccionDestino && d.Activo);
-        if (destino == null) return BadRequest(new { mensaje = "No existe esa bodega de destino" });
-        if (destino.Empresa == null
-            || !string.Equals(destino.Empresa.Tipo, "resguardo", StringComparison.OrdinalIgnoreCase))
-            return BadRequest(new { mensaje = "La bodega destino debe ser de una empresa de resguardo" });
-
-        await using var tx = await _context.Database.BeginTransactionAsync();
-
-        var tipoSalida = await TipoMovimientoAsync("Salida a resguardo");
-        var tipoEntrada = await TipoMovimientoAsync("Traspaso a resguardo");
-
-        var historial = new HistorialMovimiento { FechaRegistro = DateTime.UtcNow, IdUsuario = this.IdUsuarioActual() };
-        _context.HistorialesMovimiento.Add(historial);
-        await _context.SaveChangesAsync();
-
-        origen.CantidadKilos -= dto.Kilos;
-
-        var destinoUb = await _context.UbicacionesProducto
-            .FirstOrDefaultAsync(u => u.IdExistencia == origen.IdExistencia && u.IdDireccion == destino.Id);
-        if (destinoUb != null) destinoUb.CantidadKilos += dto.Kilos;
-        else
-        {
-            destinoUb = new UbicacionProducto
-            {
-                IdExistencia = origen.IdExistencia,
-                IdDireccion = destino.Id,
-                CantidadKilos = dto.Kilos
-            };
-            _context.UbicacionesProducto.Add(destinoUb);
-        }
-
-        _context.DetallesMovimiento.Add(new DetalleMovimiento
-        {
-            IdExistencia = origen.IdExistencia, IdHistorial = historial.Id, Kilos = dto.Kilos,
-            IdTipoMovimiento = tipoSalida.Id, IdDireccion = origen.IdDireccion
-        });
-        _context.DetallesMovimiento.Add(new DetalleMovimiento
-        {
-            IdExistencia = origen.IdExistencia, IdHistorial = historial.Id, Kilos = dto.Kilos,
-            IdTipoMovimiento = tipoEntrada.Id, IdDireccion = destino.Id
-        });
-        await _context.SaveChangesAsync();
-
-        await _auditoria.RegistrarAsync("ubicacion_producto", origen.Id.ToString(), "MODIFICAR", null,
-            new
-            {
-                Traspaso = "Conpaq → resguardo",
-                Detalles = new List<object>
-                {
-                    new
-                    {
-                        Producto = (await _context.Existencias.AsNoTracking().FirstOrDefaultAsync(e => e.Id == origen.IdExistencia))?.CodigoProducto,
-                        Lote = (await _context.Existencias.AsNoTracking().FirstOrDefaultAsync(e => e.Id == origen.IdExistencia))?.Lote,
-                        Bodega = await Empresa.Intranet.API.Servicios.AuditoriaDetalles.BodegaAsync(_context, destino.Id),
-                        Kilos = dto.Kilos
-                    }
-                },
-                Registro = historial.Id
-            },
-            this.IdUsuarioActual());
-
-        await tx.CommitAsync();
-        return Ok(new { registro = historial.Id });
-    }
-
-    // POST api/ubicacionproducto/regreso-resguardo — lo contrario del traspaso a resguardo: regresa kilos de un lote que
-    // está en una empresa de resguardo a una bodega propia (Conpaq). Misma forma: una transacción, un registro interno
-    // con su salida del resguardo y su entrada a Conpaq.
-    [HttpPost("regreso-resguardo")]
-    public async Task<IActionResult> RegresoResguardo([FromBody] TraspasoResguardoDto dto)
-    {
-        var rechazo = await ValidarEdicion(dto.Kilos);
-        if (rechazo != null) return rechazo;
-        if (dto.Kilos <= 0) return BadRequest(new { mensaje = "Indica los kilos a regresar" });
-
-        var origen = await _context.UbicacionesProducto
-            .Include(u => u.Direccion).ThenInclude(d => d.Empresa)
-            .FirstOrDefaultAsync(u => u.Id == dto.IdOrigen);
-        if (origen == null) return BadRequest(new { mensaje = "No existe esa ubicación de origen" });
-        if (origen.Direccion.Empresa == null
-            || !string.Equals(origen.Direccion.Empresa.Tipo, "resguardo", StringComparison.OrdinalIgnoreCase))
-            return BadRequest(new { mensaje = "El origen debe ser producto en una empresa de resguardo" });
-        if (dto.Kilos > origen.CantidadKilos)
-            return BadRequest(new { mensaje = $"Solo hay {origen.CantidadKilos:0.##} kg de ese lote en el resguardo" });
-
-        var destino = await _context.Direcciones.Include(d => d.Empresa)
-            .FirstOrDefaultAsync(d => d.Id == dto.IdDireccionDestino && d.Activo);
-        if (destino?.Empresa == null
-            || !(string.Equals(destino.Empresa.Tipo, "interna", StringComparison.OrdinalIgnoreCase)
-                 || destino.Empresa.Nombre.Contains("granjamar", StringComparison.OrdinalIgnoreCase)))
-            return BadRequest(new { mensaje = "La bodega destino debe ser de Conpaq (empresa interna)" });
-
-        await using var tx = await _context.Database.BeginTransactionAsync();
-        var tipoSalida = await TipoMovimientoAsync("Salida de resguardo");
-        var tipoEntrada = await TipoMovimientoAsync("Traspaso desde resguardo");
-        var historial = new HistorialMovimiento { FechaRegistro = DateTime.UtcNow, IdUsuario = this.IdUsuarioActual() };
-        _context.HistorialesMovimiento.Add(historial);
-        await _context.SaveChangesAsync();
-
-        origen.CantidadKilos -= dto.Kilos;
-        var destinoUb = await _context.UbicacionesProducto
-            .FirstOrDefaultAsync(u => u.IdExistencia == origen.IdExistencia && u.IdDireccion == destino.Id);
-        if (destinoUb != null) destinoUb.CantidadKilos += dto.Kilos;
-        else
-            _context.UbicacionesProducto.Add(new UbicacionProducto
-            {
-                IdExistencia = origen.IdExistencia, IdDireccion = destino.Id, CantidadKilos = dto.Kilos
-            });
-
-        _context.DetallesMovimiento.Add(new DetalleMovimiento
-        {
-            IdExistencia = origen.IdExistencia, IdHistorial = historial.Id, Kilos = dto.Kilos,
-            IdTipoMovimiento = tipoSalida.Id, IdDireccion = origen.IdDireccion
-        });
-        _context.DetallesMovimiento.Add(new DetalleMovimiento
-        {
-            IdExistencia = origen.IdExistencia, IdHistorial = historial.Id, Kilos = dto.Kilos,
-            IdTipoMovimiento = tipoEntrada.Id, IdDireccion = destino.Id
-        });
-        await _context.SaveChangesAsync();
-
-        var existencia = await _context.Existencias.AsNoTracking().FirstOrDefaultAsync(e => e.Id == origen.IdExistencia);
-        await _auditoria.RegistrarAsync("ubicacion_producto", origen.Id.ToString(), "MODIFICAR", null,
-            new
-            {
-                Traspaso = "Resguardo → Conpaq",
-                Detalles = new List<object>
-                {
-                    new
-                    {
-                        Producto = existencia?.CodigoProducto,
-                        Lote = existencia?.Lote,
-                        Bodega = await Empresa.Intranet.API.Servicios.AuditoriaDetalles.BodegaAsync(_context, destino.Id),
-                        Kilos = dto.Kilos
-                    }
-                },
-                Registro = historial.Id
-            },
-            this.IdUsuarioActual());
-        await tx.CommitAsync();
-        return Ok(new { registro = historial.Id });
-    }
+    // Los traslados entre Conpaq y una empresa de resguardo (con los datos de la cita) viven en ResguardoController.
 
     // POST api/ubicacionproducto/5/ajuste — ajuste de inventario de un lote en una bodega (conteo físico, merma, producto
     // dañado): deja los kilos en lo que se contó y registra la diferencia como movimiento "Ajuste positivo" o "Ajuste
@@ -536,6 +372,12 @@ public async Task<IActionResult> GetTodos(
             .GroupBy(e => e.IdHistorial)
             .ToDictionary(g => g.Key, g => (Numero: g.First().Numero ?? g.First().Id.ToString(), g.First().Chofer, g.First().EmpresaTransporte));
 
+        // Los traslados capturados con su cita traen la compañía de transporte y el chofer escritos a mano.
+        var citaPorHistorial = await _context.MovimientosResguardo
+            .Where(m => historialesMov.Contains(m.IdHistorialMovimiento))
+            .Select(m => new { m.IdHistorialMovimiento, m.Id, m.Compania, m.Transporte, m.Chofer })
+            .ToDictionaryAsync(m => m.IdHistorialMovimiento);
+
         var filas = new List<FilaResguardo>();
         string? Doc(Existencia e) => e.DocumentoOrigen?.DocumentoTipo?.Nombre;
         decimal? Cajas(decimal kilos) => pesoCaja > 0 ? Math.Round(kilos / pesoCaja, 2) : null;
@@ -567,14 +409,17 @@ public async Task<IActionResult> GetTodos(
             filas.Add(new FilaResguardo(
                 m.Id.ToString(), m.HistorialMovimiento.FechaRegistro,
                 m.DetalleTransporte?.Tractocamion?.Empresa?.Nombre
-                    ?? (embarquePorHistorial.TryGetValue(m.IdHistorial, out var emb1) ? emb1.EmpresaTransporte : null),
+                    ?? (embarquePorHistorial.TryGetValue(m.IdHistorial, out var emb1) ? emb1.EmpresaTransporte : null)
+                    ?? (citaPorHistorial.TryGetValue(m.IdHistorial, out var cita1) ? cita1.Compania ?? cita1.Transporte : null),
                 m.DetalleTransporte?.Chofer?.Nombre
-                    ?? (embarquePorHistorial.TryGetValue(m.IdHistorial, out var emb2) ? emb2.Chofer : null),
+                    ?? (embarquePorHistorial.TryGetValue(m.IdHistorial, out var emb2) ? emb2.Chofer : null)
+                    ?? (citaPorHistorial.TryGetValue(m.IdHistorial, out var cita2) ? cita2.Chofer : null),
                 ex.Lote, contenedorPorExistencia.GetValueOrDefault(m.IdExistencia!.Value),
                 Doc(ex), ex.DocumentoOrigen?.Numero, m.Direccion?.DireccionTexto, m.TipoMovimiento.Nombre,
                 entrada, m.Kilos, Cajas(m.Kilos),
-                // Número de registro interno de la salida (el traspaso comparte el de su salida de Conpaq).
-                !entrada || esTraspaso ? m.IdHistorial : null, m.Id,
+                // Número de la salida: el folio de la bitácora del resguardo si se capturó ahí; si no, el registro interno
+                // (el traspaso comparte el de su salida).
+                citaPorHistorial.TryGetValue(m.IdHistorial, out var cita3) ? cita3.Id : !entrada || esTraspaso ? m.IdHistorial : null, m.Id,
                 Folio: folioPorHistorial.GetValueOrDefault(m.IdHistorial),
                 NumeroEmbarque: m.TipoMovimiento.Nombre.ToLower().Contains("embarque") && embarquePorHistorial.TryGetValue(m.IdHistorial, out var emb3) ? emb3.Numero : null));
         }
@@ -679,7 +524,6 @@ public async Task<IActionResult> GetTrazabilidad(uint idExistencia)
     });
 }
 }
-public record TraspasoResguardoDto(uint IdOrigen, uint IdDireccionDestino, decimal Kilos);
 public record AjusteInventarioDto(decimal KilosContados, string? Motivo);
 
 // Un renglón del historial de resguardo; InvFinal se completa al recorrer en orden cronológico.

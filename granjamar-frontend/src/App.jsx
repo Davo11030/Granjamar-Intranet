@@ -50,6 +50,8 @@ const ConsignacionHistorial = lazy(() => import('./pages/inventario/Consignacion
 const PedidosConsignacion = lazy(() => import('./pages/inventario/PedidosConsignacion'))
 const SolicitudesProduccion = lazy(() => import('./pages/inventario/SolicitudesProduccion'))
 const ResguardoHistorial = lazy(() => import('./pages/inventario/ResguardoHistorial'))
+const ResguardoMovimiento = lazy(() => import('./pages/inventario/ResguardoMovimiento'))
+const ResguardoBitacora = lazy(() => import('./pages/inventario/ResguardoBitacora'))
 
 export default function App() {
   return (
@@ -102,6 +104,10 @@ export default function App() {
           <Route path="/inventario/consignacion/:IdEmpresa/solicitudes" element={<ProtectedRoute permiso={['inventario','ver']}><SolicitudesProduccion /></ProtectedRoute>}/>
           <Route path="/inventario/consignacion/:IdEmpresa/pedidos" element={<ProtectedRoute permiso={['inventario','ver']}><PedidosConsignacion /></ProtectedRoute>}/>
           <Route path="/inventario/consignacion/:IdEmpresa/:id" element={<ProtectedRoute permiso={['inventario','ver']}><ConsignacionHistorial /></ProtectedRoute>}/>
+          <Route path="/inventario/resguardo/:IdEmpresa/bitacora" element={<ProtectedRoute permiso={['inventario','ver']}><ResguardoBitacora /></ProtectedRoute>}/>
+          <Route path="/inventario/resguardo/:IdEmpresa/salida" element={<ProtectedRoute permiso={['inventario','editar']}><ResguardoMovimiento key="salida" modo="salida" /></ProtectedRoute>}/>
+          <Route path="/inventario/resguardo/:IdEmpresa/entrada" element={<ProtectedRoute permiso={['inventario','editar']}><ResguardoMovimiento key="entrada" modo="entrada" /></ProtectedRoute>}/>
+          <Route path="/inventario/resguardo/:IdEmpresa/compra" element={<ProtectedRoute permiso={['compras','crear']}><ResguardoMovimiento key="compra" modo="compra" /></ProtectedRoute>}/>
           <Route path="/inventario/resguardo/:IdEmpresa/:id" element={<ProtectedRoute permiso={['inventario','ver']}><ResguardoHistorial /></ProtectedRoute>}/>
           <Route path="*" element={<NotFound />} />
         </Routes>
