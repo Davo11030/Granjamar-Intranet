@@ -552,6 +552,7 @@ modelBuilder.Entity<UsuarioPermiso>()
         modelBuilder.Entity<SolicitudContrasena>().Property(x => x.FechaResolucion).HasConversion(utcOpcional);
         modelBuilder.Entity<Visitante>().Property(x => x.Fecha).HasConversion(utcOpcional);
         modelBuilder.Entity<PagoVenta>().Property(x => x.Fecha).HasConversion(utc);
+        modelBuilder.Entity<Embarque>().Property(x => x.FechaLlegada).HasConversion(utcOpcional);
         modelBuilder.Entity<MovimientoResguardo>().Property(x => x.FechaCancelacion).HasConversion(utcOpcional);
     }
 }

@@ -105,6 +105,8 @@ public class EmbarquesController : ControllerBase
                 e.RutaRt,
                 e.RutaSolicitud,
                 e.Estado,
+                e.SolicitudCompleta,
+                e.FechaLlegada,
                 Chofer = e.DetalleTransporte != null && e.DetalleTransporte.Chofer != null
                     ? e.DetalleTransporte.Chofer.Nombre : null,
                 Tractocamion = e.DetalleTransporte != null && e.DetalleTransporte.Tractocamion != null
@@ -153,6 +155,7 @@ public class EmbarquesController : ControllerBase
         e.RtCompleta,
         e.CiegoCompleto,
         e.CartaCompleta,
+        e.FechaLlegada,
         Chofer = e.DetalleTransporte?.Chofer?.Nombre,
         IdChofer = e.DetalleTransporte?.IdChofer,
         Tractocamion = e.DetalleTransporte?.Tractocamion?.Placa,
@@ -1264,6 +1267,27 @@ IF @r < 0 THROW 50000, 'No se pudo reservar el número de embarque, intenta de n
     // PUT api/embarques/5/estado — cambia solo el estado (ej. marcar completado), sin tocar detalles ni inventario. Se
     // aplica a todos los destinos del mismo número de embarque: para el usuario son un solo embarque, y la lista lo
     // muestra Completado solo cuando todos lo están.
+    // PUT api/embarques/5/llegada — confirma (o quita, si fue por error) que el producto de ese destino ya llegó. Solo
+    // cuando ya salió (tiene Solicitud). No mueve inventario: el viaje tarda días y esto deja registro de cuándo llegó.
+    [HttpPut("{id}/llegada")]
+    public async Task<IActionResult> ConfirmarLlegada(uint id, [FromBody] LlegadaEmbarqueDto dto)
+    {
+        if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "embarques", "editar"))
+            return this.SinPermiso();
+        var embarque = await _context.Embarques.FirstOrDefaultAsync(e => e.Id == id && e.Activo);
+        if (embarque == null) return NotFound();
+        if (dto.Llego && !embarque.SolicitudCompleta)
+            return BadRequest(new { mensaje = "El producto todavía no sale: primero se guarda la Solicitud del embarque" });
+        if (!dto.Llego && await _context.Compras.AnyAsync(c => c.Activo && c.IdEmbarque == id))
+            return BadRequest(new { mensaje = "Este destino ya se recibió con un traspaso: cancela el traspaso primero" });
+        var antes = new { embarque.FechaLlegada };
+        embarque.FechaLlegada = dto.Llego ? DateTime.UtcNow : null;
+        embarque.IdUsuarioLlegada = dto.Llego ? this.IdUsuarioActual() : null;
+        await _context.SaveChangesAsync();
+        await _auditoria.RegistrarAsync("embarque", id.ToString(), "MODIFICAR", antes, new { embarque.FechaLlegada }, this.IdUsuarioActual());
+        return Ok(new { embarque.FechaLlegada });
+    }
+
     [HttpPut("{id}/estado")]
     public async Task<IActionResult> CambiarEstado(uint id, [FromBody] CambiarEstadoEmbarqueDto dto)
     {
@@ -1885,4 +1909,9 @@ IF @r < 0 THROW 50000, 'No se pudo reservar el número de embarque, intenta de n
 
         return Ok(new { Numero = numero, Cancelados = destinos.Select(e => e.Id) });
     }
+}
+
+public class LlegadaEmbarqueDto
+{
+    public bool Llego { get; set; } = true;
 }

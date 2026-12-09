@@ -360,6 +360,13 @@ public class ComprasController : ControllerBase
             await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT Id FROM embarque WITH (UPDLOCK, ROWLOCK) WHERE Id = {dto.IdEmbarque}");
             if (await _context.Compras.AnyAsync(c => c.Activo && c.IdEmbarque == dto.IdEmbarque))
                 return BadRequest(new { mensaje = "Ese embarque ya se recibió con otro traspaso" });
+            // Recibirlo también confirma que llegó (si no se había confirmado antes).
+            var recibido = await _context.Embarques.FindAsync(dto.IdEmbarque.Value);
+            if (recibido != null && recibido.FechaLlegada == null)
+            {
+                recibido.FechaLlegada = DateTime.UtcNow;
+                recibido.IdUsuarioLlegada = this.IdUsuarioActual();
+            }
         }
         var historial = new HistorialMovimiento
         {

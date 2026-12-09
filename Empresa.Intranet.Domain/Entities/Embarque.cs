@@ -25,6 +25,9 @@ public class Embarque
     public bool CiegoCompleto { get; set; }
     public bool CartaCompleta { get; set; }
     // Números de los sellos de seguridad de la unidad de carga (Carta responsiva). Se guardan en todos los destinos del mismo número de embarque.
+    // Cuándo se confirmó que el producto llegó a su destino (el viaje tarda días) y quién lo confirmó. Null = en camino.
+    public DateTime? FechaLlegada { get; set; }
+    public uint? IdUsuarioLlegada { get; set; }
     public string? SelloSeguridad1 { get; set; }
     public string? SelloSeguridad2 { get; set; }
     public HistorialMovimiento HistorialMovimiento { get; set; } = null!;

@@ -72,6 +72,8 @@ export default function Embarques() {
       numero: g[0].numero ?? g[0].id,
       anio: g[0].fechaRegistro ? Number(diaLocal(g[0].fechaRegistro).slice(0, 4)) : null,
       estado: g.every((x) => x.estado === 'Completado') ? 'Completado' : 'En proceso',
+      // Viaje: ya salió (tiene Solicitud) y si ya llegó a todos sus destinos.
+      viaje: g.every((x) => x.fechaLlegada) ? 'Llegó' : g.some((x) => x.solicitudCompleta) ? 'En camino' : null,
       activo: g.some((x) => x.activo !== false),
     }))
   }, [registrosFiltrados])
@@ -193,6 +195,11 @@ export default function Embarques() {
                       <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                         {emb.activo === false ? 'Inactivo' : emb.estado || 'En proceso'}
                       </span>
+                      {emb.activo !== false && emb.viaje && (
+                        <span className={`text-xs font-semibold ${emb.viaje === 'Llegó' ? 'text-green-700' : 'text-sky-700'}`}>
+                          {emb.viaje === 'Llegó' ? '✓ Llegó' : '🚚 En camino'}
+                        </span>
+                      )}
                     </button>
                   </Fragment>
                 )

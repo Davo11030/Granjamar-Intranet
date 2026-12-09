@@ -546,6 +546,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("FechaLlegada")
+                        .HasColumnType("datetime2");
+
                     b.Property<long?>("IdCliente")
                         .HasColumnType("bigint");
 
@@ -559,6 +562,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                         .HasColumnType("bigint");
 
                     b.Property<long>("IdHistorial")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("IdUsuarioLlegada")
                         .HasColumnType("bigint");
 
                     b.Property<string>("Numero")
