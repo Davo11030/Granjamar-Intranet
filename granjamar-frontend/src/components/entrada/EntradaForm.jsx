@@ -40,6 +40,14 @@ const TITULOS = {
 }
 
 // Con idEditar se modifica una entrada ya cargada a Conpaq (los renglones se cambian en su lugar).
+// Caducidad (AAAA-MM-DD) anterior a hoy en la computadora.
+const caducada = (f) => {
+  if (!f.caducidad) return false
+  const d = new Date()
+  const hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return String(f.caducidad).slice(0, 10) < hoy
+}
+
 export default function EntradaForm({ modo, idEditar }) {
   const esTraspaso = modo === 'traspaso'
   const esInternacional = modo === 'internacional'
@@ -48,6 +56,7 @@ export default function EntradaForm({ modo, idEditar }) {
   const toast = useToast()
 
   const [empresas, setEmpresas] = useState([])
+  const [avisoCaducidad, setAvisoCaducidad] = useState('') // lotes caducados ya avisados (el segundo Guardar los acepta)
   const [direcciones, setDirecciones] = useState([])
   const [productos, setProductos] = useState([])
   const [tiposDocumento, setTiposDocumento] = useState([])
@@ -224,6 +233,15 @@ export default function EntradaForm({ modo, idEditar }) {
     const validas = filas.filter((f) => f.codigoProducto && f.lote && Number(f.cantidad) > 0)
     if (validas.length === 0)
       return toast.advertencia('Agrega al menos un producto con código, lote y cantidad')
+    // Una caducidad que ya pasó casi siempre es un error de captura: se avisa y hay que presionar Guardar otra vez.
+    const caducadas = !esTraspaso ? validas.filter(caducada) : []
+    const firmaCaducadas = caducadas.map((f) => `${f.lote}|${f.caducidad}`).join(',')
+    if (caducadas.length > 0 && avisoCaducidad !== firmaCaducadas) {
+      setAvisoCaducidad(firmaCaducadas)
+      return toast.advertencia(
+        `El lote ${caducadas.map((f) => f.lote).join(', ')} ya caducó. Revisa la fecha; si es correcta, presiona Guardar otra vez.`,
+      )
+    }
 
     // Cada documento distinto debe llevar su archivo (salvo uno que ya lo tiene en el sistema).
     const docs = documentosDe(validas)
@@ -411,12 +429,15 @@ export default function EntradaForm({ modo, idEditar }) {
                           )}
                         </div>
                       ) : (
-                        <input
-                          className="w-full bg-transparent text-sm outline-none"
-                          type={k === 'cantidad' || k === 'costo' ? 'number' : k === 'caducidad' ? 'date' : 'text'}
-                          value={f[k]}
-                          onChange={(e) => setFila(i, { [k]: e.target.value })}
-                        />
+                        <>
+                          <input
+                            className={`w-full bg-transparent text-sm outline-none ${k === 'caducidad' && caducada(f) ? 'font-semibold text-red-700' : ''}`}
+                            type={k === 'cantidad' || k === 'costo' ? 'number' : k === 'caducidad' ? 'date' : 'text'}
+                            value={f[k]}
+                            onChange={(e) => setFila(i, { [k]: e.target.value })}
+                          />
+                          {k === 'caducidad' && caducada(f) && <div className="text-xs font-semibold text-red-700">Ya caducó</div>}
+                        </>
                       )}
                     </td>
                   ))}

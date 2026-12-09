@@ -25,7 +25,7 @@ import {
   enviarNotaPorCorreo,
   getConfiguracionCorte,
 } from '../../api/ventas'
-import { seleccionarUbicaciones, cajasAbiertas } from '../../utils/stock'
+import { seleccionarUbicaciones, cajasAbiertas, estaCaducado, kilosCaducados } from '../../utils/stock'
 import { idsEmpresaPermitidos, filtrarPorEmpresasPermitidas } from '../../utils/ubicaciones'
 import { fechaHoy } from '../../utils/fecha'
 import { desgloseCambio, sugerenciasEfectivo } from '../../utils/dinero'
@@ -35,6 +35,13 @@ import Autocompletar, { normalizar } from '../Autocompletar'
 
 const money = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+
+// Precio por kilo con el descuento del renglón, en centavos (como se guarda en la venta).
+const precioConDescuento = (art) => {
+  const precio = Number(art.precioKilo || 0)
+  const desc = Number(art.desc || 0)
+  return desc > 0 ? Math.round(precio * (1 - desc / 100) * 100) / 100 : precio
+}
 
 const FILA_VACIA = {
   codigo: '', descripcion: '', kilosCaja: 0, pesoVariado: false, porKilo: false, kilosSueltos: '', precioKilo: 0, desc: 0,
@@ -183,16 +190,18 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     ubicaciones.filter((u) => u.codigoProducto === codigo).reduce((s, u) => s + Number(u.cantidadKilos || 0), 0)
 
   // "Por kilo": se venden kilos sueltos (menos de una caja o una cantidad que no es de cajas completas) en vez de cajas.
+  // El precio con el descuento del renglón se redondea a centavos aquí mismo, porque así se guarda en la venta: el importe
+  // y el total salen de ese precio y no cambian al abrir la venta para corregirla ni en la nota.
   const recalcular = (art) => {
-    const factor = 1 - Number(art.desc || 0) / 100
+    const precio = precioConDescuento(art)
     const cantKilos = art.porKilo
       ? Number(art.kilosSueltos || 0)
       : Number(art.cantCajas || 0) * Number(art.kilosCaja || 0)
     return {
       ...art,
       cantKilos,
-      precioCaja: Number(art.kilosCaja || 0) * Number(art.precioKilo || 0) * factor,
-      importe: cantKilos * Number(art.precioKilo || 0) * factor,
+      precioCaja: Number(art.kilosCaja || 0) * precio,
+      importe: cantKilos * precio,
     }
   }
 
@@ -384,7 +393,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         }
         // El precio queda guardado en la venta (con el descuento del renglón, si lo hay) para que no cambie si después se
         // modifica el precio del producto.
-        const precioKilo = Math.round(Number(art.precioKilo || 0) * (1 - Number(art.desc || 0) / 100) * 100) / 100
+        const precioKilo = precioConDescuento(art)
         detalles.push(...sel.map((x) => ({ ...x, precioKilo })))
       }
 
@@ -571,11 +580,15 @@ export default function VentaForm({ modo, ventaEditar = null }) {
             <tbody>
               {articulos.map((art, i) => {
                 const excede = art.codigo && art.cantKilos > art.stockDisponible
+                const delProducto = art.codigo ? ubicaciones.filter((u) => u.codigoProducto === art.codigo) : []
                 const abiertas =
                   art.codigo && !art.pesoVariado
-                    ? cajasAbiertas(ubicaciones.filter((u) => u.codigoProducto === art.codigo), art.kilosCaja)
+                    ? cajasAbiertas(delProducto.filter((u) => !estaCaducado(u)), art.kilosCaja)
                     : []
                 const kilosAbiertos = abiertas.reduce((acc, u) => acc + u.sueltos, 0)
+                // Los lotes caducados se venden al último: se avisa si esta venta ya alcanza a tomar de ellos.
+                const caducados = kilosCaducados(delProducto)
+                const tomaCaducado = !excede && caducados > 0 && art.cantKilos > art.stockDisponible - caducados + 0.0005
                 return (
                   <tr key={i} className={excede ? 'bg-red-50' : ''}>
                     <td>
@@ -619,6 +632,13 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                             <div className="mt-1 text-xs font-semibold text-amber-700">
                               Caja abierta: {n3(kilosAbiertos)} kg sueltos
                               {abiertas.length > 1 ? ` (${abiertas.length} cajas)` : ''}. Se venden primero.
+                            </div>
+                          )}
+                          {caducados > 0 && (
+                            <div className={`mt-1 text-xs font-semibold ${tomaCaducado ? 'text-red-700' : 'text-amber-700'}`}>
+                              {tomaCaducado
+                                ? `Esta venta incluye ${n3(art.cantKilos - (art.stockDisponible - caducados))} kg de lote caducado.`
+                                : `Hay ${n3(caducados)} kg caducados (se venden al último).`}
                             </div>
                           )}
                         </div>

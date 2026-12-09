@@ -548,7 +548,6 @@ modelBuilder.Entity<UsuarioPermiso>()
         modelBuilder.Entity<Documento>().Property(x => x.FechaArchivo).HasConversion(utcOpcional);
         modelBuilder.Entity<PedidoConsignacion>().Property(x => x.Fecha).HasConversion(utc);
         modelBuilder.Entity<PedidoConsignacionOrden>().Property(x => x.Fecha).HasConversion(utc);
-        modelBuilder.Entity<SolicitudProduccion>().Property(x => x.Fecha).HasConversion(utc);
         modelBuilder.Entity<SolicitudContrasena>().Property(x => x.FechaSolicitud).HasConversion(utc);
         modelBuilder.Entity<SolicitudContrasena>().Property(x => x.FechaResolucion).HasConversion(utcOpcional);
         modelBuilder.Entity<Visitante>().Property(x => x.Fecha).HasConversion(utcOpcional);

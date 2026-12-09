@@ -378,6 +378,11 @@ public class VentasController : ControllerBase
         return null;
     }
 
+    // Bloquea el renglón de la venta hasta que termine la transacción en curso: otra petición que toque sus cobros
+    // (abono, corrección) espera a que esta guarde. Debe llamarse dentro de una transacción.
+    private Task BloquearVentaAsync(uint idVenta) =>
+        _context.Database.ExecuteSqlInterpolatedAsync($"SELECT Id FROM venta WITH (UPDLOCK, ROWLOCK) WHERE Id = {idVenta}");
+
     private static object PagoResumen(PagoVenta p) => new
     {
         p.Id,
@@ -558,6 +563,11 @@ public class VentasController : ControllerBase
             monto = Math.Round(dto.Monto.Value, 2);
         }
 
+        // Dos abonos a la misma venta al mismo tiempo (dos cajas, o un doble envío) se forman en fila: la venta se
+        // bloquea hasta guardar, así el segundo ya ve el saldo con el primero descontado y no se paga de más.
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        await BloquearVentaAsync(id);
+
         var pagado = await _context.PagosVenta.Where(p => p.IdVenta == id && p.Activo).SumAsync(p => (decimal?)p.Monto) ?? 0;
         var saldo = venta.Total - pagado;
         if (saldo <= 0) return BadRequest(new { mensaje = "Esta venta ya está pagada" });
@@ -591,6 +601,7 @@ public class VentasController : ControllerBase
         await _auditoria.RegistrarAsync("pago_venta", pago.Id.ToString(), "CREAR", null,
             new { Venta = id, pago.FormaPago, pago.Monto, pago.MontoDolares, pago.TipoCambio, Dia = dia.ToString("yyyy-MM-dd") },
             this.IdUsuarioActual());
+        await tx.CommitAsync();
         return Ok(new { pago.Id, Saldo = saldo - monto });
     }
 
@@ -620,7 +631,12 @@ public class VentasController : ControllerBase
         if (dto.Total < 0) return "El total de la venta no puede ser negativo";
         if (dto.Descuento is < 0 or > 100) return "El descuento debe estar entre 0 y 100 %";
         if (dto.Detalles.Any(d => d.PrecioKilo < 0)) return "El precio por kilo no puede ser negativo";
-        if (dto.Detalles.Any(d => d.Kilos <= 0)) return "Los kilos de cada producto deben ser mayores a 0";
+        // Los kilos se guardan con 3 decimales: 0.0004 kg se guardaría como 0 (un renglón sin producto).
+        if (dto.Detalles.Any(d => Math.Round(d.Kilos, 3) <= 0)) return "Los kilos de cada producto deben ser mayores a 0";
+        if (dto.Estado != null && !EstadosVenta.Contains(dto.Estado.Trim()))
+            return $"Estado de venta no válido. Usa: {string.Join(", ", EstadosVenta)}";
+        if (dto.NombreCliente?.Trim().Length > 200) return "El nombre del cliente no puede pasar de 200 letras";
+        if (dto.EfectivoRecibido < 0) return "El efectivo recibido no puede ser negativo";
         if (dto.Detalles.Any(d => d.PrecioKilo == null)) return "Cada producto de la venta debe llevar su precio por kilo";
 
         // El total lo calcula la pantalla, pero el servidor lo comprueba con los renglones: la suma de kilos × precio
@@ -634,6 +650,28 @@ public class VentasController : ControllerBase
             if (Math.Abs(esperado - dto.Total) > tolerancia)
                 return $"El total ({dto.Total:N2}) no coincide con los productos ({esperado:N2}). Revisa la venta y vuelve a intentarlo.";
         }
+        return null;
+    }
+
+    // Los estados que maneja la pantalla de ventas.
+    public static readonly string[] EstadosVenta = { "Programada", "Pendiente entrega", "Entregada" };
+
+    // Lo que la venta trae de catálogos debe existir (si no, la base lo rechaza con un error 500 y el folio se pierde), y una
+    // venta en efectivo debe recibir al menos el total.
+    private async Task<string?> ValidarReferenciasAsync(CrearVentaDto dto, string? formaPago)
+    {
+        if (dto.IdCliente != null && !await _context.Clientes.AnyAsync(c => c.Id == dto.IdCliente))
+            return "El cliente seleccionado no existe";
+        if (dto.IdFormaPago != null && formaPago == null) return "La forma de pago seleccionada no existe";
+        if (dto.IdLugarEntrega != null && !await _context.LugaresEntrega.AnyAsync(l => l.Id == dto.IdLugarEntrega))
+            return "El lugar de entrega seleccionado no existe";
+        if (dto.IdEstadoRecoleccion != null && !await _context.EstadosRecoleccion.AnyAsync(e => e.Id == dto.IdEstadoRecoleccion))
+            return "El estado de recolección seleccionado no existe";
+        if (string.Equals(formaPago, "Efectivo", StringComparison.OrdinalIgnoreCase) && (dto.EfectivoRecibido ?? 0) + 0.005m < dto.Total)
+            return "El efectivo recibido es menor al total";
+        foreach (var d in dto.Detalles)
+            if (!await _context.Existencias.AnyAsync(e => e.Id == d.IdExistencia))
+                return $"No existe la existencia {d.IdExistencia}";
         return null;
     }
 
@@ -679,7 +717,7 @@ public class VentasController : ControllerBase
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
         var locaciones = await LocacionesUsuarioAsync();
         var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;
-        var errorCobro = ValidarLocacion(dto, locaciones);
+        var errorCobro = await ValidarReferenciasAsync(dto, formaPago) ?? ValidarLocacion(dto, locaciones);
         if (errorCobro != null) return BadRequest(new { mensaje = errorCobro });
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("venta"));
@@ -748,7 +786,7 @@ public class VentasController : ControllerBase
             Total = dto.Total,
             Descuento = dto.Descuento is > 0 ? dto.Descuento : null,
             EfectivoRecibido = dto.EfectivoRecibido,
-            Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente entrega" : dto.Estado,
+            Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente entrega" : dto.Estado.Trim(),
             IdDireccion = dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault()
         };
 
@@ -780,7 +818,7 @@ public class VentasController : ControllerBase
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
         var locaciones = await LocacionesUsuarioAsync();
         var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;
-        var errorCobro = ValidarLocacion(dto, locaciones);
+        var errorCobro = await ValidarReferenciasAsync(dto, formaPago) ?? ValidarLocacion(dto, locaciones);
         if (errorCobro != null) return BadRequest(new { mensaje = errorCobro });
         var venta = await _context.Ventas
             .Include(v => v.HistorialMovimiento)
@@ -800,6 +838,8 @@ public class VentasController : ControllerBase
         // Todo el cambio va en una transacción: si algo falla (validación, pedido de consignación o
         // auditoría) la venta queda exactamente como estaba.
         await using var tx = await _context.Database.BeginTransactionAsync();
+        // Un abono que llegue mientras se corrige espera a que termine la corrección (y viceversa).
+        await BloquearVentaAsync(id);
 
         // Revertir stock anterior — devolver kilos (solo en memoria hasta el guardado final, así
         // una validación fallida abajo no deja la venta sin renglones ni el stock ya devuelto).
@@ -858,7 +898,7 @@ public class VentasController : ControllerBase
         venta.Total = dto.Total;
         venta.Descuento = dto.Descuento is > 0 ? dto.Descuento : null;
         venta.EfectivoRecibido = dto.EfectivoRecibido;
-        if (!string.IsNullOrWhiteSpace(dto.Estado)) venta.Estado = dto.Estado;
+        if (!string.IsNullOrWhiteSpace(dto.Estado)) venta.Estado = dto.Estado.Trim();
         if (venta.IdDireccion == null) venta.IdDireccion = dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault();
         // La venta sigue siendo del cajero que la cobró (así no se sale de su corte de caja); quién la
         // corrigió queda en la auditoría.
@@ -889,8 +929,10 @@ public class VentasController : ControllerBase
         var venta = await _context.Ventas.FirstOrDefaultAsync(v => v.Id == id && v.Activo);
         if (venta == null) return NotFound();
 
+        if (string.IsNullOrWhiteSpace(dto.Estado) || !EstadosVenta.Contains(dto.Estado.Trim()))
+            return BadRequest(new { mensaje = $"Estado de venta no válido. Usa: {string.Join(", ", EstadosVenta)}" });
         var antes = new { venta.Estado };
-        venta.Estado = dto.Estado;
+        venta.Estado = dto.Estado.Trim();
         await _context.SaveChangesAsync();
 
         await _auditoria.RegistrarAsync("venta", id.ToString(), "MODIFICAR", antes, new { venta.Estado }, this.IdUsuarioActual());

@@ -120,7 +120,10 @@ public class ProduccionInventarioController : ControllerBase
         {
             Fecha = dia.ToString("yyyy-MM-dd"),
             Desbloqueado = desbloqueado,
-            Filas = arrastre.Concat(filas)
+            Filas = arrastre.Concat(filas),
+            // Lo ya pedido a consignación fuera de este día: la pantalla lo resta de lo que hay en cada origen.
+            ConsignacionPedida = (await ConsignacionPedidaAsync(ids))
+                .Select(x => new { IdExistencia = x.Key.Item1, IdDireccion = x.Key.Item2, x.Value })
         });
     }
 
@@ -174,6 +177,14 @@ public class ProduccionInventarioController : ControllerBase
         return resultado;
     }
 
+    // Kilos de consignación ya pedidos (solicitudes vivas) por lote y origen, sin contar los renglones indicados.
+    private async Task<Dictionary<(uint, uint), decimal>> ConsignacionPedidaAsync(ICollection<uint> sinLineas) =>
+        (await _context.SolicitudesProduccion.AsNoTracking()
+            .Where(s => s.Activo && s.IdExistencia != null && s.IdDireccion != null && (s.IdLinea == null || !sinLineas.Contains(s.IdLinea.Value)))
+            .GroupBy(s => new { s.IdExistencia, s.IdDireccion })
+            .Select(g => new { g.Key.IdExistencia, g.Key.IdDireccion, Kilos = g.Sum(s => s.Kilos) }).ToListAsync())
+        .ToDictionary(x => (x.IdExistencia!.Value, x.IdDireccion!.Value), x => x.Kilos);
+
     private async Task<string?> AplicarAsync(DateTime dia, GuardarInventarioDto dto, uint usuario)
     {
         var nuevas = dto.Lineas.Where(l => l.Entrada > 0 || l.Salida > 0).ToList();
@@ -211,6 +222,7 @@ public class ProduccionInventarioController : ControllerBase
         var origenes = new Dictionary<uint, ProduccionService.Origen>();
         var ubicaciones = new Dictionary<(uint, uint), UbicacionProducto>();
         var pedido = new Dictionary<(uint, uint), decimal>();
+        var pedidoConsignacion = new Dictionary<(uint, uint), decimal>();
         foreach (var l in nuevas.Where(x => !(x.Id.HasValue && idsEnSitio.Contains(x.Id.Value))))
         {
             if (string.IsNullOrWhiteSpace(l.Codigo) || !await _context.Productos.AnyAsync(p => p.Codigo == l.Codigo))
@@ -229,6 +241,32 @@ public class ProduccionInventarioController : ControllerBase
             ubicaciones[(l.IdExistencia.Value, l.IdDireccion.Value)] = ub;
             if (origen.EsPropia)
                 pedido[(l.IdExistencia.Value, l.IdDireccion.Value)] = pedido.GetValueOrDefault((l.IdExistencia.Value, l.IdDireccion.Value)) + l.Entrada;
+            else
+                pedidoConsignacion[(l.IdExistencia.Value, l.IdDireccion.Value)] = pedidoConsignacion.GetValueOrDefault((l.IdExistencia.Value, l.IdDireccion.Value)) + l.Entrada;
+        }
+        // Consignación: su existencia no baja al pedirla (la empresa la entrega después), así que lo disponible es lo que
+        // hay menos lo que ya se pidió en otros días (o en este mismo, en renglones que se quedan en su pedido).
+        foreach (var e in enSitio)
+        {
+            var k = (e.Linea.IdExistencia!.Value, e.Linea.IdDireccion!.Value);
+            pedidoConsignacion[k] = pedidoConsignacion.GetValueOrDefault(k) + (e.Cerrado ? e.Sol.Kilos : e.Cliente.Entrada);
+        }
+        if (pedidoConsignacion.Count > 0)
+        {
+            var yaPedido = await ConsignacionPedidaAsync(idsViejas);
+            foreach (var (k, kilos) in pedidoConsignacion)
+            {
+                var hay = (await _context.UbicacionesProducto.AsNoTracking()
+                    .FirstOrDefaultAsync(u => u.IdExistencia == k.Item1 && u.IdDireccion == k.Item2))?.CantidadKilos ?? 0m;
+                var otros = yaPedido.GetValueOrDefault(k);
+                var disponible = Math.Max(0m, hay - otros);
+                if (kilos > disponible + Eps)
+                {
+                    var codigo = (await _context.Existencias.AsNoTracking().FirstOrDefaultAsync(x => x.Id == k.Item1))?.CodigoProducto;
+                    return $"De {codigo} solo hay {disponible:0.###} kg disponibles en consignación"
+                        + (otros > Eps ? $" (hay {hay:0.###} kg y ya se pidieron {otros:0.###} kg en otros días)" : "");
+                }
+            }
         }
         // Stock de Conpaq para lo que entra (contando lo que este mismo día devuelve al borrarse lo anterior).
         var devuelto = new Dictionary<(uint, uint), decimal>();

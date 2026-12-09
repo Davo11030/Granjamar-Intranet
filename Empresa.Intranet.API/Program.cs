@@ -125,6 +125,16 @@ app.Use(async (contexto, siguiente) =>
             mensaje = "El inventario cambió mientras guardabas (otro usuario modificó el mismo lote). Vuelve a intentarlo."
         });
     }
+    catch (Exception ex) when (!contexto.Response.HasStarted)
+    {
+        // Un error inesperado no debe enseñar el detalle interno (tablas, rutas del servidor) a quien usa la intranet:
+        // queda en el registro de la API y la pantalla recibe un mensaje claro.
+        contexto.RequestServices.GetRequiredService<ILogger<Program>>()
+            .LogError(ex, "Error no controlado en {Metodo} {Ruta}", contexto.Request.Method, contexto.Request.Path);
+        contexto.Response.Clear();
+        contexto.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await contexto.Response.WriteAsJsonAsync(new { mensaje = "Ocurrió un error inesperado. Vuelve a intentarlo o avisa al administrador." });
+    }
 });
 app.UseAuthentication();
 // El puesto viaja en el token (8 h), pero se toma el de la base en cada petición: si el administrador le quita el

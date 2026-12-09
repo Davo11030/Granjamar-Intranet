@@ -63,6 +63,7 @@ export default function Produccion() {
   const [ubicacionesTodas, setUbicacionesTodas] = useState([])
   const [empresas, setEmpresas] = useState([])
   const [desbloqueado, setDesbloqueado] = useState({})
+  const [consignacionPedida, setConsignacionPedida] = useState(new Map()) // kilos ya pedidos a consignación en otros días
   const [filas, setFilas] = useState([])
   const [original, setOriginal] = useState('') // cómo quedó la tabla al cargarla o guardarla: el botón Guardar solo sale si cambia
   const [cargando, setCargando] = useState(true)
@@ -79,6 +80,7 @@ export default function Produccion() {
     return getInventarioProduccion(fecha)
       .then((r) => {
         setDesbloqueado(r.data.desbloqueado || {})
+        setConsignacionPedida(new Map((r.data.consignacionPedida || []).map((x) => [claveUbicacion(x.idExistencia, x.idDireccion), num(x.value)])))
         const cargadas = (r.data.filas || []).map((x) => ({
             ...FILA(), id: x.id, codigo: x.codigo, articulo: x.articulo || '', idExistencia: x.idExistencia, idDireccion: x.idDireccion,
             lote: x.lote || '', esConsignacion: !!x.esConsignacion,
@@ -107,7 +109,10 @@ export default function Produccion() {
   for (const f of filas)
     if (f.guardadaEntrada > 0 && f.idExistencia)
       devueltoPor.set(claveUbicacion(f.idExistencia, f.idDireccion), (devueltoPor.get(claveUbicacion(f.idExistencia, f.idDireccion)) || 0) + f.guardadaEntrada)
-  const disponibleDe = (u) => num(u.cantidadKilos) + (devueltoPor.get(claveUbicacion(u.idExistencia, u.idDireccion)) || 0)
+  // Consignación: su existencia no baja al pedirla, así que se le resta lo ya pedido en otros días.
+  const disponibleDe = (u) => esConsignacionEmpresa(u.idEmpresa)
+    ? Math.max(0, num(u.cantidadKilos) - (consignacionPedida.get(claveUbicacion(u.idExistencia, u.idDireccion)) || 0))
+    : num(u.cantidadKilos) + (devueltoPor.get(claveUbicacion(u.idExistencia, u.idDireccion)) || 0)
   const opcionesPara = (codigo) =>
     ubicaciones.filter((u) => u.codigoProducto === codigo && (num(u.cantidadKilos) > 0 || devueltoPor.has(claveUbicacion(u.idExistencia, u.idDireccion))))
 
@@ -145,6 +150,12 @@ export default function Produccion() {
         const u = ubicaciones.find((x) => x.idExistencia === f.idExistencia && x.idDireccion === f.idDireccion)
         if (u && num(f.entrada) > disponibleDe(u) + EPS)
           return toast.advertencia(`La entrada de ${nombre} supera el stock del origen (${n3(disponibleDe(u))} kg)`)
+      }
+      if (num(f.entrada) > 0 && f.esConsignacion) {
+        const u = ubicaciones.find((x) => x.idExistencia === f.idExistencia && x.idDireccion === f.idDireccion)
+        const pedidoHoy = delGrupo(f).reduce((t, x) => t + num(x.entrada), 0)
+        if (u && pedidoHoy > disponibleDe(u) + EPS)
+          return toast.advertencia(`De ${nombre} solo hay ${n3(disponibleDe(u))} kg disponibles en consignación`)
       }
       if (salidaGrupo(f) > totalGrupo(f) + EPS)
         return toast.advertencia(`No puedes desbloquear más ${nombre} del que hay en producción de ese origen (${n3(totalGrupo(f))} kg)`)

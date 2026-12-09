@@ -58,13 +58,30 @@ const cargarImagen = (src) =>
     img.src = src
   })
 
+function juntarPorProducto(lista) {
+  const grupos = new Map()
+  for (const d of lista) {
+    const clave = `${d.producto ?? ''}|${d.precioKilo ?? ''}`
+    const g = grupos.get(clave)
+    if (g) g.kilos = Number(g.kilos || 0) + Number(d.kilos || 0)
+    else grupos.set(clave, { ...d, kilos: Number(d.kilos || 0) })
+  }
+  return [...grupos.values()].map((d) => ({
+    ...d,
+    kilos: Math.round(d.kilos * 1000) / 1000,
+    importe: d.precioKilo != null ? Math.round(d.kilos * Number(d.precioKilo) * 100) / 100 : null,
+  }))
+}
+
 // datos = respuesta de GET /Ventas/{id}/nota-documento. Devuelve el documento (jsPDF) ya armado.
 export async function crearNotaVentaPdf(datos, { logo } = {}) {
   const imagenLogo = logo ?? (await cargarImagen(logoUrl).catch(() => null))
   const doc = new jsPDF({ unit: 'pt', format: 'letter' })
   const cfg = datos.configuracion || {}
   const cliente = datos.cliente || {}
-  const detalles = datos.detalles || []
+  // La nota no lleva lote: los renglones del mismo producto y precio que salieron de varios lotes se juntan en uno, con
+  // su importe calculado sobre los kilos juntos (así la suma de importes cuadra con el total cobrado).
+  const detalles = juntarPorProducto(datos.detalles || [])
   const folio = folioNota(datos.id)
 
   // ── utilidades de dibujo ──────────────────────────────────────────────────────────────────────────────────────────
