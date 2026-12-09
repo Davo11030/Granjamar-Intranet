@@ -11,6 +11,9 @@ public class Compras
     public string? FolioEmpresa { get; set; }
     public string? UrlFactura { get; set; }
     public string Estado { get; set; } = "Solicitado"; // Solicitado | Pendiente por recibir | Pendiente por pagar | Completado
+    // Traspaso: el embarque (de Granjamar a una bodega de Granjamar) que esta entrada recibe. Sus lotes son los mismos del
+    // embarque (misma existencia, con su caducidad, costo y documento), no lotes nuevos.
+    public uint? IdEmbarque { get; set; }
     public bool Activo { get; set; } = true;
     public Empresa? Empresa { get; set; }
     public HistorialMovimiento? HistorialMovimiento { get; set; }

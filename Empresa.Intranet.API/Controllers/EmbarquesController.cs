@@ -223,6 +223,28 @@ public class EmbarquesController : ControllerBase
         return Ok(Proyectar(e));
     }
 
+    // GET api/embarques/requisiciones/apartado?excluirNumero=ABC — kilos de cada producto y origen que ya están en
+    // requisiciones que todavía no tienen Solicitud (la requisición no descuenta stock: solo se avisa en pantalla).
+    // [excluirNumero] deja fuera la requisición que se está editando.
+    [RequierePermiso("embarques","ver","embarques/crear","embarques/editar")]
+    [HttpGet("requisiciones/apartado")]
+    public async Task<IActionResult> GetApartadoEnRequisiciones([FromQuery] string? excluirNumero)
+    {
+        var lista = await _context.Embarques.AsNoTracking()
+            .Where(e => e.Activo && !e.SolicitudCompleta && (excluirNumero == null || e.Numero != excluirNumero))
+            .SelectMany(e => e.HistorialMovimiento.DetallesMovimiento
+                .Where(d => d.CodigoProducto != null && d.IdDireccion != null)
+                .Select(d => new { d.CodigoProducto, d.IdDireccion, d.Kilos, e.Numero }))
+            .ToListAsync();
+        return Ok(lista.GroupBy(x => new { x.CodigoProducto, x.IdDireccion }).Select(g => new
+        {
+            Codigo = g.Key.CodigoProducto,
+            g.Key.IdDireccion,
+            Kilos = g.Sum(x => x.Kilos),
+            Requisiciones = g.Select(x => x.Numero).Distinct().ToList()
+        }));
+    }
+
     // GET api/embarques/por-numero/ABC123 — todos los embarques activos que comparten un mismo
     // "No. Embarque" (un número puede repetirse: una requisición con varios destinos crea un
     // Embarque por destino, todos con el mismo número). Usado para mostrar/editar el grupo

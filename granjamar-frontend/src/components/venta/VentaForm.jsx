@@ -284,8 +284,9 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     } else if (PAGOS.includes(pago)) setTipoPago(pago)
     if (pago === 'Dolares' && v.tipoCambio) setTipoCambio(String(Number(v.tipoCambio)))
     if (v.efectivoRecibido != null) setEfectivoRecibido(String(Number(v.efectivoRecibido)))
-    if (v.fechaRegistro) {
-      const f = new Date(v.fechaRegistro)
+    // Mayoreo: la fecha y hora de entrega que se guardaron (las ventas de antes no la tienen: se muestra la de registro).
+    if (v.fechaEntrega || v.fechaRegistro) {
+      const f = new Date(v.fechaEntrega || v.fechaRegistro)
       const dos = (n) => String(n).padStart(2, '0')
       setFecha(`${f.getFullYear()}-${dos(f.getMonth() + 1)}-${dos(f.getDate())}`)
       setHora(`${dos(f.getHours())}:${dos(f.getMinutes())}`)
@@ -364,7 +365,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
       if (a.cantKilos > a.stockDisponible)
         return `Stock insuficiente para ${a.codigo} (disponible ${n3(a.stockDisponible)} kg)`
     }
-    if (esMayoreo && (!fecha || !hora)) return 'Indica fecha y hora del pedido'
+    if (esMayoreo && (!fecha || !hora)) return 'Indica la fecha y hora de entrega del pedido'
     return ''
   }
 
@@ -424,6 +425,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         descuento: descuentoPct > 0 ? descuentoPct : null,
         efectivoRecibido: tipoPago === 'Efectivo' ? Number(efectivoRecibido || 0) : null,
         estado,
+        fechaEntrega: esMayoreo && fecha && hora ? `${fecha}T${hora}` : null,
         detalles,
       }
       let idNueva = null
@@ -520,7 +522,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
           {esMayoreo ? (
             <div className="flex items-center gap-4">
               <label className="text-teal font-semibold">
-                Fecha:{' '}
+                Entrega:{' '}
                 <input
                   type="date"
                   className="gm-input-amarillo inline-block w-40 font-bold text-black"

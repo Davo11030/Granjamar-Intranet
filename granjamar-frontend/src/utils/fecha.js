@@ -31,6 +31,16 @@ export const formatearFechaHora = (fecha) => {
   })
 }
 
+// Fecha y hora "de pared" que ya viene en hora de Ensenada (sin zona, p. ej. la entrega de mayoreo): se muestra tal cual,
+// sin convertir, para que no cambie aunque la computadora tenga otra zona horaria.
+export const formatearFechaHoraLocal = (texto) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(texto || ''))
+  if (!m) return formatearFechaHora(texto)
+  const [, a, mes, d, h, min] = m
+  const h12 = Number(h) % 12 || 12
+  return `${d}/${mes}/${a}, ${String(h12).padStart(2, '0')}:${min} ${Number(h) < 12 ? 'a.m.' : 'p.m.'}`
+}
+
 export const fechaISO = () => {
   return new Date().toISOString()
 }

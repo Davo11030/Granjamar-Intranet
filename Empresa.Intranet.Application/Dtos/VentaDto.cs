@@ -16,6 +16,7 @@ public class VentaDto
     public decimal Pagado { get; set; }
     public decimal Saldo { get; set; }
     public string? Locacion { get; set; }
+    public DateTime? FechaEntrega { get; set; }
 }
 
 public class CrearVentaDto
@@ -30,6 +31,8 @@ public class CrearVentaDto
     public decimal? Descuento { get; set; }
     public decimal? EfectivoRecibido { get; set; }
     public string? Estado { get; set; }
+    // Mayoreo: fecha y hora de entrega ("2026-12-09T15:30").
+    public DateTime? FechaEntrega { get; set; }
     public List<CrearDetalleVentaDto> Detalles { get; set; } = new();
 }
 

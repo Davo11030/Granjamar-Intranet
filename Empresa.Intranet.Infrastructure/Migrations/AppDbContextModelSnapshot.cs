@@ -232,6 +232,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<string>("FolioEmpresa")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<long?>("IdEmbarque")
+                        .HasColumnType("bigint");
+
                     b.Property<long?>("IdEmpresa")
                         .HasColumnType("bigint");
 
@@ -1882,6 +1885,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<string>("Estado")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("FechaEntrega")
+                        .HasColumnType("datetime2");
 
                     b.Property<long?>("IdCliente")
                         .HasColumnType("bigint");

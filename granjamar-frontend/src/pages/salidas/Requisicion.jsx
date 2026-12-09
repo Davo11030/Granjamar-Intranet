@@ -11,7 +11,7 @@ import { useToast } from '../../context/ToastContext'
 import { getDirecciones, getEmpresas } from '../../api/destinos'
 import { getClientes } from '../../api/clientes'
 import { getProductos, getUbicaciones } from '../../api/inventario'
-import { crearRequisicion, actualizarRequisicion, getEmbarque, getEmbarquesPorNumero } from '../../api/embarques'
+import { crearRequisicion, actualizarRequisicion, getEmbarque, getEmbarquesPorNumero, getApartadoRequisiciones } from '../../api/embarques'
 import { getChoferes, getTractocamiones, getCajas } from '../../api/operadores'
 import { esBodegaRestringida, esEmpresaInterna, ubicacionSugerida } from '../../utils/ubicaciones'
 import { avisar } from '../../utils/avisoCarga'
@@ -95,6 +95,17 @@ export default function Requisicion() {
     getTractocamiones().then((r) => setTractos(r.data)).catch(avisar('No se pudieron cargar los tractocamiones'))
     getCajas().then((r) => setCajas(r.data)).catch(avisar('No se pudieron cargar las cajas'))
   }, [])
+
+  // Lo que otras requisiciones (sin Solicitud todavía) ya piden de cada producto y origen. No se aparta: solo se avisa.
+  const [apartado, setApartado] = useState([])
+  useEffect(() => {
+    if (esEdicion && !embarqueData) return
+    getApartadoRequisiciones(esEdicion ? embarqueData?.numero : null)
+      .then((r) => setApartado(r.data || []))
+      .catch(() => setApartado([]))
+  }, [esEdicion, embarqueData])
+  const apartadoDe = (codigo, idDireccion) =>
+    apartado.find((a) => a.codigo === codigo && Number(a.idDireccion) === Number(idDireccion))
 
   useEffect(() => {
     if (esEdicion) getEmbarque(id).then((r) => setEmbarqueData(r.data)).catch(avisar('No se pudo cargar el embarque'))
@@ -492,6 +503,22 @@ export default function Requisicion() {
                                     />
                                     <BadgeStock kilos={stockDisponible} insuficiente={excede} />
                                   </div>
+                                  {(() => {
+                                    const a = apartadoDe(f.codigo, f.idDireccionOrigen)
+                                    if (!a || !(Number(a.kilos) > 0)) return null
+                                    const noAlcanza = kilosPedidos > 0 && kilosPedidos > stockDisponible - Number(a.kilos) + 0.0005
+                                    return (
+                                      <span
+                                        className={`rounded px-2 py-0.5 text-xs font-semibold ${
+                                          noAlcanza ? 'bg-red-100 text-cancelar' : 'bg-yellow-100 text-amber-700'
+                                        }`}
+                                      >
+                                        ⚠ {n3(a.kilos)} kg ya pedidos en {a.requisiciones?.length > 1 ? 'las requisiciones' : 'la requisición'}{' '}
+                                        {(a.requisiciones || []).join(', ')}
+                                        {noAlcanza ? ': con esta no alcanza para todas' : ''}
+                                      </span>
+                                    )
+                                  })()}
                                 </div>
                               )}
                             </td>

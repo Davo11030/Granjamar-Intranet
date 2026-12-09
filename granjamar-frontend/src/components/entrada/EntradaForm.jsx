@@ -5,7 +5,7 @@ import PageHeader from '../PageHeader'
 import AgregarBoton from '../AgregarBoton'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
-import { crearEntrada, getEntrada, actualizarEntrada } from '../../api/entradas'
+import { crearEntrada, getEntrada, actualizarEntrada, getEmbarquesPorRecibir } from '../../api/entradas'
 import { getEmpresas, crearEmpresa, getDirecciones } from '../../api/destinos'
 import { esBodegaRestringida } from '../../utils/ubicaciones'
 import { getProductos } from '../../api/inventario'
@@ -39,7 +39,6 @@ const TITULOS = {
   traspaso: 'Entrada - Traspaso',
 }
 
-// Con idEditar se modifica una entrada ya cargada a Conpaq (los renglones se cambian en su lugar).
 // Caducidad (AAAA-MM-DD) anterior a hoy en la computadora.
 const caducada = (f) => {
   if (!f.caducidad) return false
@@ -48,6 +47,7 @@ const caducada = (f) => {
   return String(f.caducidad).slice(0, 10) < hoy
 }
 
+// Con idEditar se modifica una entrada ya cargada a Conpaq (los renglones se cambian en su lugar).
 export default function EntradaForm({ modo, idEditar }) {
   const esTraspaso = modo === 'traspaso'
   const esInternacional = modo === 'internacional'
@@ -64,6 +64,9 @@ export default function EntradaForm({ modo, idEditar }) {
   const [nuevoOrigen, setNuevoOrigen] = useState('')
   const [agregandoOrigen, setAgregandoOrigen] = useState(false)
   const [idDireccion, setIdDireccion] = useState('')
+  // Traspaso: se recibe un embarque que ya salió hacia una bodega de Granjamar; sus lotes llenan la tabla.
+  const [embarques, setEmbarques] = useState([])
+  const [idEmbarque, setIdEmbarque] = useState('')
   const [filas, setFilas] = useState([{ ...FILA }])
   const [numeroContenedor, setNumeroContenedor] = useState('')
   const [guardando, setGuardando] = useState(false)
@@ -97,6 +100,8 @@ export default function EntradaForm({ modo, idEditar }) {
     getChoferes().then((r) => setChoferes(r.data)).catch(avisar('No se pudieron cargar los choferes'))
     getTractocamiones().then((r) => setTractocamiones(r.data)).catch(avisar('No se pudieron cargar los tractocamiones'))
     if (esInternacional) getDocumentosTipo().then((r) => setTiposDocumento(r.data)).catch(avisar('No se pudieron cargar los tipos de documento'))
+    if (esTraspaso && !idEditar)
+      getEmbarquesPorRecibir().then((r) => setEmbarques(r.data)).catch(avisar('No se pudieron cargar los embarques por recibir'))
     if (!esTraspaso) getDocumentos().then((r) => setDocumentosExistentes(r.data)).catch(avisar('No se pudieron cargar los documentos'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -133,8 +138,29 @@ export default function EntradaForm({ modo, idEditar }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idEditar])
 
+  const elegirEmbarque = (id) => {
+    setIdEmbarque(id)
+    const e = embarques.find((x) => String(x.id) === id)
+    if (!e) return setFilas([{ ...FILA }])
+    if (e.idDireccionDestino) setIdDireccion(String(e.idDireccionDestino))
+    setFilas(
+      (e.lotes || []).map((l) => ({
+        ...FILA,
+        idExistencia: l.idExistencia,
+        kilosEnviados: Number(l.kilos),
+        cantidad: String(Number(l.kilos)),
+        codigoProducto: l.codigoProducto,
+        articulo: l.articulo || '',
+        lote: l.lote || '',
+        caducidad: l.caducidad ? String(l.caducidad).slice(0, 10) : '',
+        costo: l.costo != null ? String(l.costo) : '',
+        numeroDocumento: l.numeroDocumento ? `${l.tipoDocumento || ''} ${l.numeroDocumento}`.trim() : '',
+      })),
+    )
+  }
+
   const cols = esTraspaso
-    ? ['cantidad', 'codigoProducto', 'articulo', 'lote']
+    ? ['cantidad', 'codigoProducto', 'articulo', 'lote', 'caducidad', 'costo', 'numeroDocumento']
     : esInternacional
     ? ['codigoProducto', 'cantidad', 'articulo', 'costo', 'numeroDocumento', 'tipoDocumento', 'lote', 'caducidad']
     : ['cantidad', 'codigoProducto', 'articulo', 'costo', 'lote', 'caducidad', 'factura']
@@ -142,7 +168,7 @@ export default function EntradaForm({ modo, idEditar }) {
     cantidad: 'Kg', codigoProducto: 'Codigo', articulo: 'Descripcion articulo',
     costo: esInternacional ? 'Costo importacion' : 'Costo',
     lote: 'Lote', caducidad: 'Caducidad', factura: 'Factura',
-    tipoDocumento: 'Tipo pedimento', numeroDocumento: 'Nombre pedimento',
+    tipoDocumento: 'Tipo pedimento', numeroDocumento: esTraspaso ? 'Documento' : 'Nombre pedimento',
   }
   // Las columnas de pedimento/factura casi siempre se repiten igual en todos los renglones de
   // una misma entrada — en vez de forzar a re-escribirlas, se ofrece duplicar desde el renglón
@@ -230,6 +256,12 @@ export default function EntradaForm({ modo, idEditar }) {
   const guardar = async () => {
     if (!esTraspaso && !idOrigen) return toast.advertencia('Selecciona el origen')
     if (!idDireccion) return toast.advertencia('Selecciona la bodega de destino')
+    if (esTraspaso && !idEditar && !idEmbarque) return toast.advertencia('Elige el embarque que llega')
+    if (esTraspaso) {
+      const excede = filas.find((f) => f.kilosEnviados != null && Number(f.cantidad) > f.kilosEnviados + 0.0005)
+      if (excede)
+        return toast.advertencia(`Del lote ${excede.lote} salieron ${excede.kilosEnviados} kg en el embarque: no pueden llegar más`)
+    }
     const validas = filas.filter((f) => f.codigoProducto && f.lote && Number(f.cantidad) > 0)
     if (validas.length === 0)
       return toast.advertencia('Agrega al menos un producto con código, lote y cantidad')
@@ -268,6 +300,7 @@ export default function EntradaForm({ modo, idEditar }) {
         urlRemision: null,
         urlFactura: modo === 'nacional' ? facturas || null : null,
         numeroEmbarque: esTraspaso ? 'TRASPASO' : esInternacional ? pedimentos || null : null,
+        idEmbarque: esTraspaso && idEmbarque ? Number(idEmbarque) : null,
         numeroContenedor: esInternacional ? numeroContenedor || null : null,
         transporte:
           idChofer || idTractocamion
@@ -284,6 +317,7 @@ export default function EntradaForm({ modo, idEditar }) {
           costo: !esTraspaso && f.costo ? Number(f.costo) : null,
           caducidad: !esTraspaso && f.caducidad ? f.caducidad : null,
           idDetalle: f.idDetalle || null,
+          idExistencia: esTraspaso ? f.idExistencia || null : null,
           idDireccion: Number(f.idDireccion || idDireccion),
           idDepartamento: null,
           // El documento de origen del lote: pedimento en internacional, factura en nacional —
@@ -365,6 +399,20 @@ export default function EntradaForm({ modo, idEditar }) {
             </div>
           )}
 
+          {esTraspaso && !idEditar && (
+            <label className="text-sm font-semibold text-teal">
+              Embarque que llega
+              <select className="gm-input mt-1 w-80" value={idEmbarque} onChange={(e) => elegirEmbarque(e.target.value)}>
+                <option value="">{embarques.length ? 'Selecciona…' : 'No hay embarques por recibir'}</option>
+                {embarques.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.numero || `#${e.id}`} — {e.origen || '¿origen?'} → {e.destino || '¿destino?'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
           <label className="text-sm font-semibold text-teal">
             Bodega de destino
             <select
@@ -399,7 +447,13 @@ export default function EntradaForm({ modo, idEditar }) {
                 <tr key={i}>
                   {cols.map((k) => (
                     <td key={k}>
-                      {k === 'codigoProducto' ? (
+                      {esTraspaso && k !== 'cantidad' ? (
+                        <span className="text-sm">
+                          {k === 'costo' && f[k] !== ''
+                            ? `$${Number(f[k]).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
+                            : f[k] || '—'}
+                        </span>
+                      ) : k === 'codigoProducto' ? (
                         <BuscadorProducto
                           className="w-full min-w-24 bg-transparent text-sm outline-none"
                           productos={productos}
@@ -466,7 +520,13 @@ export default function EntradaForm({ modo, idEditar }) {
         </div>
 
         <div className="mt-3 flex items-center gap-4">
-          <AgregarBoton onClick={() => setFilas((p) => [...p, { ...FILA }])}>Producto</AgregarBoton>
+          {esTraspaso ? (
+            <span className="text-xs text-gray-500">
+              Los lotes vienen del embarque: solo ajusta los kilos si llegó menos (quita el renglón si no llegó).
+            </span>
+          ) : (
+            <AgregarBoton onClick={() => setFilas((p) => [...p, { ...FILA }])}>Producto</AgregarBoton>
+          )}
           <span className="ml-auto text-lg font-bold text-teal">
             Total <span className="text-black">{totalKg.toLocaleString('es-MX', { minimumFractionDigits: 2 })} kg</span>
           </span>

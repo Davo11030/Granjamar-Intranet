@@ -38,6 +38,8 @@ public class CrearCompraDto
     // Folio de la empresa para esta entrada (consignación).
     public string? FolioEmpresa { get; set; }
     public string? UrlFactura { get; set; }
+    // Traspaso: el embarque que se recibe (obligatorio en un traspaso).
+    public uint? IdEmbarque { get; set; }
     public CrearDetalleTransporteDto? Transporte { get; set; }
     public List<CrearDetalleCompraDto> Detalles { get; set; } = new();
     // Archivo de cada documento distinto de la entrada (token devuelto por api/documentos/archivo-temporal).
@@ -49,6 +51,8 @@ public class CrearDetalleCompraDto
 {
     // Al editar una entrada: el renglón (DetalleMovimiento) que ya existía; sin él se crea uno nuevo.
     public uint? IdDetalle { get; set; }
+    // Traspaso: el lote del embarque que se recibe (la existencia ya existe; no se crea otra).
+    public uint? IdExistencia { get; set; }
     public string CodigoProducto { get; set; } = null!;
     public string Lote { get; set; } = null!;
     public decimal Kilos { get; set; }

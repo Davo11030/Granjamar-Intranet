@@ -18,7 +18,7 @@ import {
   cancelarPagoVenta,
 } from '../../api/ventas'
 import ModalPagoVenta from '../../components/venta/ModalPagoVenta'
-import { formatearFecha, formatearHora, formatearFechaHora } from '../../utils/fecha'
+import { formatearFecha, formatearHora, formatearFechaHora, formatearFechaHoraLocal } from '../../utils/fecha'
 import { imprimirReporteVentas } from '../../utils/impresionVentas'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
@@ -314,7 +314,12 @@ export default function Ventas() {
                       <td className="font-mono text-sm">{folio(v.id)}</td>
                       <td>{formatearFecha(v.fechaRegistro)}</td>
                       <td>{formatearHora(v.fechaRegistro)}</td>
-                      <td>{v.cliente || 'Público en general'}</td>
+                      <td>
+                        {v.cliente || 'Público en general'}
+                        {v.fechaEntrega && (
+                          <div className="text-xs font-semibold text-teal-700">Entrega: {formatearFechaHoraLocal(v.fechaEntrega)}</div>
+                        )}
+                      </td>
                       <td>
                         {ROTULO_FORMA[v.formaPago] || v.formaPago || '—'}
                         {pendienteDePago(v) && (
@@ -395,6 +400,12 @@ export default function Ventas() {
                 <dt className="text-xs font-semibold text-gray-500">Fecha y hora</dt>
                 <dd>{formatearFechaHora(detalle.fechaRegistro)}</dd>
               </div>
+              {detalle.fechaEntrega && (
+                <div>
+                  <dt className="text-xs font-semibold text-gray-500">Entrega</dt>
+                  <dd className="font-semibold">{formatearFechaHoraLocal(detalle.fechaEntrega)}</dd>
+                </div>
+              )}
               <div>
                 <dt className="text-xs font-semibold text-gray-500">Registró</dt>
                 <dd>{detalle.usuario || '—'}</dd>

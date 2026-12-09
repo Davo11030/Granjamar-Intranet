@@ -2,6 +2,9 @@ import api from './config'
 export const getEmbarques = () => api.get('/Embarques')
 export const getEmbarque = (id) => api.get(`/Embarques/${id}`)
 export const getEmbarquesPorNumero = (numero) => api.get(`/Embarques/por-numero/${encodeURIComponent(numero)}`)
+// Kilos por producto y origen que ya están en otras requisiciones sin Solicitud (solo para avisar).
+export const getApartadoRequisiciones = (excluirNumero) =>
+  api.get('/Embarques/requisiciones/apartado', { params: excluirNumero ? { excluirNumero } : {} })
 export const crearEmbarque = (datos) => api.post('/Embarques', datos)
 export const actualizarEmbarque = (id, datos) => api.put(`/Embarques/${id}`, datos)
 // La requisición completa (todos sus destinos) en una sola operación: o se guarda entera o no se guarda nada.

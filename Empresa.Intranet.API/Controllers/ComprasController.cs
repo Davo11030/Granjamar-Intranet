@@ -259,6 +259,79 @@ public class ComprasController : ControllerBase
         return advertencias;
     }
 
+    // Embarques que se pueden recibir con un traspaso: ya tienen Solicitud (el producto ya salió del origen), van a una
+    // bodega de Granjamar y todavía no tienen su entrada de traspaso.
+    private IQueryable<Embarque> EmbarquesPorRecibir() =>
+        _context.Embarques.Where(e => e.Activo && e.SolicitudCompleta && e.Direccion != null && e.Direccion.Empresa != null
+            && e.Direccion.Empresa.Tipo != null && e.Direccion.Empresa.Tipo.ToLower() == "interna"
+            && !_context.Compras.Any(c => c.Activo && c.IdEmbarque == e.Id));
+
+    // GET api/compras/traspaso/embarques — los embarques por recibir con sus lotes (caducidad, costo y documento del
+    // lote) y los kilos que salieron, para llenar el traspaso.
+    [RequierePermiso("compras", "crear")]
+    [HttpGet("traspaso/embarques")]
+    public async Task<IActionResult> GetEmbarquesPorRecibir()
+    {
+        var embarques = await EmbarquesPorRecibir().AsNoTracking()
+            .Include(e => e.Direccion)
+            .Include(e => e.DireccionOrigen)
+            .Include(e => e.HistorialMovimiento)
+            .Include(e => e.SolicitudDetalles).ThenInclude(d => d.Existencia).ThenInclude(x => x.Producto).ThenInclude(p => p.Especie)
+            .Include(e => e.SolicitudDetalles).ThenInclude(d => d.Existencia).ThenInclude(x => x.DocumentoOrigen!).ThenInclude(d => d.DocumentoTipo)
+            .AsSplitQuery()
+            .OrderByDescending(e => e.Id)
+            .ToListAsync();
+        return Ok(embarques.Select(e => new
+        {
+            e.Id,
+            e.Numero,
+            e.HistorialMovimiento.FechaRegistro,
+            IdDireccionDestino = e.IdDireccion,
+            Destino = e.Direccion?.DireccionTexto,
+            Origen = e.DireccionOrigen?.DireccionTexto,
+            Lotes = e.SolicitudDetalles.GroupBy(d => d.IdExistencia).Select(g =>
+            {
+                var x = g.First().Existencia;
+                return new
+                {
+                    IdExistencia = g.Key,
+                    x.CodigoProducto,
+                    Articulo = x.Producto?.Especie?.Nombre,
+                    x.Lote,
+                    x.Caducidad,
+                    x.Costo,
+                    TipoDocumento = x.DocumentoOrigen?.DocumentoTipo?.Nombre,
+                    NumeroDocumento = x.DocumentoOrigen?.Numero,
+                    Kilos = g.Sum(d => d.Kilos)
+                };
+            })
+        }));
+    }
+
+    // Un traspaso recibe un embarque: cada renglón es un lote de ese embarque y, por lote, no puede llegar más de lo que
+    // salió (sí menos: los kilos se ajustan a lo que de verdad llegó).
+    private async Task<string?> ValidarTraspasoAsync(CrearCompraDto dto)
+    {
+        var esTraspaso = string.Equals(dto.NumeroEmbarque?.Trim(), "TRASPASO", StringComparison.OrdinalIgnoreCase);
+        if (!esTraspaso && dto.IdEmbarque == null) return null;
+        if (dto.IdEmbarque == null) return "Elige el embarque que llega con este traspaso";
+        var embarque = await EmbarquesPorRecibir().Include(e => e.SolicitudDetalles)
+            .FirstOrDefaultAsync(e => e.Id == dto.IdEmbarque);
+        if (embarque == null) return "Ese embarque no se puede recibir: no existe, no tiene Solicitud, no va a una bodega de Granjamar o ya se recibió";
+        var salio = embarque.SolicitudDetalles.GroupBy(d => d.IdExistencia).ToDictionary(g => g.Key, g => g.Sum(d => d.Kilos));
+        foreach (var g in dto.Detalles.GroupBy(d => d.IdExistencia))
+        {
+            if (g.Key == null || !salio.TryGetValue(g.Key.Value, out var kilos))
+                return "Cada renglón del traspaso debe ser un lote del embarque";
+            if (g.Sum(d => d.Kilos) > kilos + 0.0005m)
+            {
+                var lote = (await _context.Existencias.FindAsync(g.Key.Value))?.Lote;
+                return $"Del lote {lote} salieron {kilos:0.###} kg en el embarque: no pueden llegar más";
+            }
+        }
+        return null;
+    }
+
     [HttpPost]
     public async Task<IActionResult> Crear([FromBody] CrearCompraDto dto)
     {
@@ -266,7 +339,7 @@ public class ComprasController : ControllerBase
             return this.SinPermiso();
         var errorDetalles = ValidarDetallesCompra(dto) ?? await ValidarBodegasAsync(dto);
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
-        var errorArchivos = await ValidarArchivosDocumentosAsync(dto);
+        var errorArchivos = await ValidarArchivosDocumentosAsync(dto) ?? await ValidarTraspasoAsync(dto);
         if (errorArchivos != null) return BadRequest(new { mensaje = errorArchivos });
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("compra"));
@@ -281,6 +354,13 @@ public class ComprasController : ControllerBase
 
         // Todo lo de la base va en una transacción: si algo falla no queda una entrada a medias.
         await using var tx = await _context.Database.BeginTransactionAsync();
+        if (dto.IdEmbarque != null)
+        {
+            // Dos traspasos del mismo embarque al mismo tiempo: el segundo espera y ve que ya se recibió.
+            await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT Id FROM embarque WITH (UPDLOCK, ROWLOCK) WHERE Id = {dto.IdEmbarque}");
+            if (await _context.Compras.AnyAsync(c => c.Activo && c.IdEmbarque == dto.IdEmbarque))
+                return BadRequest(new { mensaje = "Ese embarque ya se recibió con otro traspaso" });
+        }
         var historial = new HistorialMovimiento
         {
             FechaRegistro = DateTime.UtcNow,
@@ -305,16 +385,23 @@ public class ComprasController : ControllerBase
         var detallesCreados = new List<DetalleMovimiento>();
         foreach (var detalle in dto.Detalles)
         {
-            var existencia = new Existencia
+            Existencia existencia;
+            if (dto.IdEmbarque != null)
+                // Traspaso: el mismo lote del embarque (con su caducidad, costo y documento) llega a la bodega.
+                existencia = (await _context.Existencias.FindAsync(detalle.IdExistencia!.Value))!;
+            else
             {
-                Lote = detalle.Lote,
-                CodigoProducto = detalle.CodigoProducto,
-                Costo = detalle.Costo,
-                Caducidad = detalle.Caducidad,
-                IdDocumentoOrigen = await ResolverDocumentoOrigen(detalle.TipoDocumento, detalle.NumeroDocumento)
-            };
-            _context.Existencias.Add(existencia);
-            await _context.SaveChangesAsync();
+                existencia = new Existencia
+                {
+                    Lote = detalle.Lote,
+                    CodigoProducto = detalle.CodigoProducto,
+                    Costo = detalle.Costo,
+                    Caducidad = detalle.Caducidad,
+                    IdDocumentoOrigen = await ResolverDocumentoOrigen(detalle.TipoDocumento, detalle.NumeroDocumento)
+                };
+                _context.Existencias.Add(existencia);
+                await _context.SaveChangesAsync();
+            }
 
             var nuevoDetalle = new DetalleMovimiento
             {
@@ -353,7 +440,8 @@ public class ComprasController : ControllerBase
             NumeroEmbarque = dto.NumeroEmbarque,
             NumeroContenedor = dto.NumeroContenedor,
             FolioEmpresa = string.IsNullOrWhiteSpace(dto.FolioEmpresa) ? null : dto.FolioEmpresa.Trim(),
-            UrlFactura = dto.UrlFactura
+            UrlFactura = dto.UrlFactura,
+            IdEmbarque = dto.IdEmbarque
         };
 
         _context.Compras.Add(compra);
@@ -456,6 +544,8 @@ public class ComprasController : ControllerBase
             return BadRequest(new { mensaje = "Las entradas de una empresa en consignación se modifican desde su menú de Consignación" });
         if (await _context.MovimientosResguardo.AnyAsync(m => m.IdCompra == compra.Id))
             return BadRequest(new { mensaje = "Esta entrada viene del resguardo: se cancela desde la bitácora de su empresa de resguardo y se vuelve a capturar" });
+        if (compra.IdEmbarque != null)
+            return BadRequest(new { mensaje = "Un traspaso no se modifica: cancélalo y vuelve a recibir el embarque con los kilos correctos" });
 
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("compra"));
@@ -623,8 +713,10 @@ public class ComprasController : ControllerBase
         {
             var ub = await _context.UbicacionesProducto.FirstOrDefaultAsync(u => u.IdExistencia == d.IdExistencia
                 && u.IdDireccion == d.IdDireccion && u.IdDepartamento == d.IdDepartamento);
+            // En un traspaso el lote es el mismo del embarque (ya tiene otros movimientos): basta con que los kilos que
+            // llegaron sigan en la bodega.
             if ((ub?.CantidadKilos ?? 0) + 0.0005m < d.Kilos
-                || (d.IdExistencia.HasValue && await LoteEnUsoAsync(d.IdExistencia.Value, d.Id)))
+                || (compra.IdEmbarque == null && d.IdExistencia.HasValue && await LoteEnUsoAsync(d.IdExistencia.Value, d.Id)))
             {
                 var lote = (await _context.Existencias.FindAsync(d.IdExistencia))?.Lote;
                 return BadRequest(new { mensaje = $"El lote {lote} ya se usó (ventas, embarques, producción u otros movimientos): primero cancela esos movimientos." });
@@ -648,7 +740,7 @@ public class ComprasController : ControllerBase
 
         // Soft delete
         compra.Activo = false;
-        foreach (var detalle in compra.HistorialMovimiento.DetallesMovimiento)
+        foreach (var detalle in compra.HistorialMovimiento.DetallesMovimiento.Where(_ => compra.IdEmbarque == null))
         {
             var existencia = await _context.Existencias.FindAsync(detalle.IdExistencia);
             if (existencia != null) existencia.Activo = false;

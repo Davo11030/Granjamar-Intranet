@@ -55,6 +55,7 @@ public class VentasController : ControllerBase
             venta.Total,
             venta.EfectivoRecibido,
             venta.Estado,
+            FechaEntrega = venta.FechaEntrega?.ToString("yyyy-MM-dd HH:mm"),
             Detalles = detalles
         };
     }
@@ -73,6 +74,8 @@ public class VentasController : ControllerBase
         if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "ver"))
             idUsuario = this.IdUsuarioActual();
 
+        var misLocaciones = (await LocacionesUsuarioAsync()).Select(d => d.Id).ToList();
+
         return Ok(await _context.Ventas
             .Include(v => v.Cliente)
             .Include(v => v.FormaPago)
@@ -82,7 +85,8 @@ public class VentasController : ControllerBase
             .Where(v => v.Activo
                      && (desdeUtc == null || v.HistorialMovimiento!.FechaRegistro >= desdeUtc)
                      && (hastaUtc == null || v.HistorialMovimiento!.FechaRegistro < hastaUtc)
-                     && (idUsuario == null || v.HistorialMovimiento!.IdUsuario == idUsuario))
+                     && (idUsuario == null || v.HistorialMovimiento!.IdUsuario == idUsuario)
+                     && (misLocaciones.Count == 0 || (v.IdDireccion != null && misLocaciones.Contains(v.IdDireccion.Value))))
             .Select(v => new VentaDto
             {
                 Id = v.Id,
@@ -97,7 +101,8 @@ public class VentasController : ControllerBase
                 Estado = v.Estado,
                 Pagado = v.Pagos.Where(p => p.Activo).Sum(p => (decimal?)p.Monto) ?? 0,
                 Saldo = v.Total - (v.Pagos.Where(p => p.Activo).Sum(p => (decimal?)p.Monto) ?? 0),
-                Locacion = v.Direccion != null ? v.Direccion.DireccionTexto : null
+                Locacion = v.Direccion != null ? v.Direccion.DireccionTexto : null,
+                FechaEntrega = v.FechaEntrega
             })
             .ToListAsync());
     }
@@ -115,7 +120,7 @@ public class VentasController : ControllerBase
             .Include(v => v.HistorialMovimiento!.DetallesMovimiento)
             .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
 
-        if (v == null) return NotFound();
+        if (v == null || !await EsDeMisLocacionesAsync(v.IdDireccion)) return NotFound();
 
         var lineas = await LineasVenta(v);
         var pagos = await _context.PagosVenta.Include(p => p.Usuario)
@@ -137,6 +142,7 @@ public class VentasController : ControllerBase
             v.Descuento,
             v.EfectivoRecibido,
             v.Estado,
+            v.FechaEntrega,
             v.IdDireccion,
             // Tipo de cambio con que se cobró una venta de contado en dólares (para corregirla con el mismo).
             TipoCambio = pagos.FirstOrDefault(p => p.DeContado)?.TipoCambio,
@@ -189,7 +195,7 @@ public class VentasController : ControllerBase
             .Include(v => v.HistorialMovimiento!.DetallesMovimiento)
             .AsSplitQuery()
             .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
-        if (v == null) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
+        if (v == null || !await EsDeMisLocacionesAsync(v.IdDireccion)) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
 
         static string? Texto(string? t) => string.IsNullOrWhiteSpace(t) ? null : t.Trim();
         var c = v.Cliente;
@@ -241,7 +247,7 @@ public class VentasController : ControllerBase
             .Include(v => v.Cliente)
             .Include(v => v.HistorialMovimiento)
             .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
-        if (v == null) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
+        if (v == null || !await EsDeMisLocacionesAsync(v.IdDireccion)) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
         var para = v.Cliente?.Correo?.Trim();
         if (string.IsNullOrEmpty(para))
             return BadRequest(new { mensaje = "El cliente de esta venta no tiene correo registrado" });
@@ -330,6 +336,13 @@ public class VentasController : ControllerBase
     private Task<List<Direccion>> LocacionesUsuarioAsync() =>
         _context.UsuariosDireccion.Where(l => l.IdUsuario == this.IdUsuarioActual() && l.Direccion.Activo)
             .Select(l => l.Direccion).OrderBy(d => d.DireccionTexto).ToListAsync();
+
+    // Quien tiene locaciones asignadas (cajeros) solo ve y maneja las ventas de esas locaciones; sin locaciones, todas.
+    private async Task<bool> EsDeMisLocacionesAsync(uint? idDireccion)
+    {
+        var mias = await LocacionesUsuarioAsync();
+        return mias.Count == 0 || (idDireccion != null && mias.Any(d => d.Id == idDireccion));
+    }
 
     // Quien tiene locaciones solo vende producto que esté en alguna de ellas.
     private static string? ValidarLocacion(CrearVentaDto dto, List<Direccion> locaciones) =>
@@ -486,6 +499,8 @@ public class VentasController : ControllerBase
         var pago = await _context.PagosVenta.Include(p => p.Facturas)
             .FirstOrDefaultAsync(p => p.Id == idPago && p.Activo);
         if (pago == null) return NotFound(new { mensaje = "El cobro no existe o fue cancelado" });
+        if (!await EsDeMisLocacionesAsync((await _context.Ventas.FindAsync(pago.IdVenta))?.IdDireccion))
+            return NotFound(new { mensaje = "El cobro no existe o fue cancelado" });
         // Con solo el permiso de corte, únicamente los cobros de su propia caja.
         if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "ver")
             && !await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "editar")
@@ -544,7 +559,7 @@ public class VentasController : ControllerBase
 
         var venta = await _context.Ventas.Include(v => v.HistorialMovimiento)
             .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
-        if (venta == null) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
+        if (venta == null || !await EsDeMisLocacionesAsync(venta.IdDireccion)) return NotFound(new { mensaje = "La venta no existe o fue cancelada" });
 
         var forma = FormasCobro.FirstOrDefault(f => Normalizar(f) == Normalizar(dto.FormaPago));
         if (forma == null) return BadRequest(new { mensaje = "Elige la forma de pago" });
@@ -614,6 +629,8 @@ public class VentasController : ControllerBase
             return this.SinPermiso();
         var pago = await _context.PagosVenta.FirstOrDefaultAsync(p => p.Id == idPago && p.Activo);
         if (pago == null) return NotFound(new { mensaje = "El pago no existe o ya fue cancelado" });
+        if (!await EsDeMisLocacionesAsync((await _context.Ventas.FindAsync(pago.IdVenta))?.IdDireccion))
+            return NotFound(new { mensaje = "El pago no existe o ya fue cancelado" });
         if (pago.DeContado)
             return BadRequest(new { mensaje = "Es el cobro de una venta de contado: para cambiarlo corrige la venta" });
         pago.Activo = false;
@@ -652,6 +669,10 @@ public class VentasController : ControllerBase
         }
         return null;
     }
+
+    // La fecha de entrega es la hora de Ensenada tal como se capturó: se guarda sin zona y sin segundos.
+    private static DateTime? FechaEntrega(CrearVentaDto dto) =>
+        dto.FechaEntrega is { } f ? DateTime.SpecifyKind(new DateTime(f.Year, f.Month, f.Day, f.Hour, f.Minute, 0), DateTimeKind.Unspecified) : null;
 
     // Los estados que maneja la pantalla de ventas.
     public static readonly string[] EstadosVenta = { "Programada", "Pendiente entrega", "Entregada" };
@@ -787,6 +808,7 @@ public class VentasController : ControllerBase
             Descuento = dto.Descuento is > 0 ? dto.Descuento : null,
             EfectivoRecibido = dto.EfectivoRecibido,
             Estado = string.IsNullOrWhiteSpace(dto.Estado) ? "Pendiente entrega" : dto.Estado.Trim(),
+            FechaEntrega = FechaEntrega(dto),
             IdDireccion = dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault()
         };
 
@@ -825,7 +847,7 @@ public class VentasController : ControllerBase
                 .ThenInclude(h => h!.DetallesMovimiento)
             .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
 
-        if (venta == null) return NotFound();
+        if (venta == null || !await EsDeMisLocacionesAsync(venta.IdDireccion)) return NotFound();
 
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("venta"));
@@ -899,6 +921,7 @@ public class VentasController : ControllerBase
         venta.Descuento = dto.Descuento is > 0 ? dto.Descuento : null;
         venta.EfectivoRecibido = dto.EfectivoRecibido;
         if (!string.IsNullOrWhiteSpace(dto.Estado)) venta.Estado = dto.Estado.Trim();
+        venta.FechaEntrega = FechaEntrega(dto);
         if (venta.IdDireccion == null) venta.IdDireccion = dto.Detalles.Select(d => (uint?)d.IdDireccion).FirstOrDefault();
         // La venta sigue siendo del cajero que la cobró (así no se sale de su corte de caja); quién la
         // corrigió queda en la auditoría.
@@ -927,7 +950,7 @@ public class VentasController : ControllerBase
             return this.SinPermiso();
 
         var venta = await _context.Ventas.FirstOrDefaultAsync(v => v.Id == id && v.Activo);
-        if (venta == null) return NotFound();
+        if (venta == null || !await EsDeMisLocacionesAsync(venta.IdDireccion)) return NotFound();
 
         if (string.IsNullOrWhiteSpace(dto.Estado) || !EstadosVenta.Contains(dto.Estado.Trim()))
             return BadRequest(new { mensaje = $"Estado de venta no válido. Usa: {string.Join(", ", EstadosVenta)}" });
@@ -951,7 +974,7 @@ public class VentasController : ControllerBase
                 .ThenInclude(h => h!.DetallesMovimiento)
             .FirstOrDefaultAsync(v => v.Id == id && v.Activo);
 
-        if (venta == null) return NotFound();
+        if (venta == null || !await EsDeMisLocacionesAsync(venta.IdDireccion)) return NotFound();
 
         var datosAnteriores = await SnapshotVenta(venta, await ResolverDetalles(venta.HistorialMovimiento!.DetallesMovimiento));
 

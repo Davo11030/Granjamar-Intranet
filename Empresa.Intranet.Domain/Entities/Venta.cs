@@ -14,6 +14,8 @@ public class Venta
     public decimal? Descuento { get; set; }
     public decimal? EfectivoRecibido { get; set; }
     public string Estado { get; set; } = "Pendiente entrega"; // Programada | Pendiente entrega | Entregada
+    // Mayoreo: día y hora en que se entrega el pedido (hora de Ensenada tal cual se captura, sin convertir).
+    public DateTime? FechaEntrega { get; set; }
     public bool Activo { get; set; } = true;
     // Locación donde se hizo la venta (la del cajero, o la bodega de la que salió si él no tiene locación).
     public uint? IdDireccion { get; set; }
