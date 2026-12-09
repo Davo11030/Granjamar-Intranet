@@ -6,7 +6,7 @@ import PageHeader from '../../components/PageHeader'
 import { useToast } from '../../context/ToastContext'
 import { useAuth } from '../../context/AuthContext'
 import Modal from '../../components/Modal'
-import { getEmbarque, getEmbarquesPorNumero, cambiarEstadoEmbarque, confirmarLlegadaEmbarque, cancelarEmbarqueCompleto, getRequisicion, getSolicitudDocumento, getCiegoDocumento, getRtDocumento, getCartaDocumento, guardarSellos } from '../../api/embarques'
+import { getEmbarque, getEmbarquesPorNumero, cambiarEstadoEmbarque, cancelarEmbarqueCompleto, getRequisicion, getSolicitudDocumento, getCiegoDocumento, getRtDocumento, getCartaDocumento, guardarSellos } from '../../api/embarques'
 import { getArchivoDocumento } from '../../api/documentos'
 import { descargarRequisicionPdf } from '../../utils/requisicionPdf'
 import { descargarSolicitudPdf } from '../../utils/solicitudPdf'
@@ -52,20 +52,6 @@ export default function EmbarqueDetalle() {
   }, [embarque])
 
   const [confirmarCancelar, setConfirmarCancelar] = useState(false)
-
-  // El producto tarda días en llegar: cada destino se marca como recibido cuando llega (o se quita si fue un error).
-  const marcarLlegada = async (h, llego) => {
-    setGuardando(true)
-    try {
-      const r = await confirmarLlegadaEmbarque(h.id, llego)
-      setHermanos((lista) => lista.map((x) => (x.id === h.id ? { ...x, fechaLlegada: r.data?.fechaLlegada ?? null } : x)))
-      toast.exito(llego ? 'Llegada confirmada' : 'Se quitó la llegada')
-    } catch (e) {
-      toast.error(e.response?.data?.mensaje || 'No se pudo guardar la llegada')
-    } finally {
-      setGuardando(false)
-    }
-  }
 
   // Completado bloquea los cambios (requisición, solicitud, RT y ciego); "Reabrir" lo regresa a En proceso.
   const cambiarEstado = async (nuevo) => {
@@ -224,38 +210,32 @@ export default function EmbarqueDetalle() {
         )}
       </div>
 
-      {hermanos.some((h) => h.solicitudCompleta) && (
+      {/* Viaje a una sucursal de Granjamar: la llegada la confirma la sucursal que recibe, desde sus Entradas. */}
+      {hermanos.some((h) => h.destinoGranjamar && h.solicitudCompleta) && (
         <div className="mx-auto mb-6 flex max-w-4xl flex-col gap-2 px-6">
-          {hermanos.map((h, hi) => (
-            <div
-              key={h.id}
-              className={`flex flex-wrap items-center justify-center gap-3 rounded-xl px-4 py-2 text-sm ${
-                h.fechaLlegada ? 'bg-green-50 text-green-800' : h.solicitudCompleta ? 'bg-sky-50 text-sky-800' : 'bg-gray-50 text-gray-500'
-              }`}
-            >
-              <span className="font-semibold">
-                {hermanos.length > 1 ? `Destino ${hi + 1}` : 'Destino'}
-                {h.direccion ? `: ${h.direccion}` : ''}
-              </span>
-              <span>
-                {h.fechaLlegada
-                  ? `✓ Llegó · confirmado el ${formatearFechaHora(h.fechaLlegada)}`
-                  : h.solicitudCompleta
-                  ? '🚚 En camino'
-                  : 'Todavía no sale'}
-              </span>
-              {h.solicitudCompleta && !h.fechaLlegada && puede('embarques', 'editar') && (
-                <button className="gm-pill" onClick={() => marcarLlegada(h, true)} disabled={guardando}>
-                  Confirmar llegada
-                </button>
-              )}
-              {h.fechaLlegada && puede('embarques', 'editar') && (
-                <button className="text-xs text-gray-500 underline" onClick={() => marcarLlegada(h, false)} disabled={guardando}>
-                  quitar
-                </button>
-              )}
-            </div>
-          ))}
+          {hermanos
+            .map((h, hi) => ({ h, hi }))
+            .filter(({ h }) => h.destinoGranjamar)
+            .map(({ h, hi }) => (
+              <div
+                key={h.id}
+                className={`flex flex-wrap items-center justify-center gap-3 rounded-xl px-4 py-2 text-sm ${
+                  h.fechaLlegada ? 'bg-green-50 text-green-800' : h.solicitudCompleta ? 'bg-sky-50 text-sky-800' : 'bg-gray-50 text-gray-500'
+                }`}
+              >
+                <span className="font-semibold">
+                  {hermanos.length > 1 ? `Destino ${hi + 1}` : 'Destino'}
+                  {h.direccion ? `: ${h.direccion}` : ''}
+                </span>
+                <span>
+                  {h.fechaLlegada
+                    ? `✓ Recibido por la sucursal el ${formatearFechaHora(h.fechaLlegada)}`
+                    : h.solicitudCompleta
+                    ? '🚚 En camino · lo confirma la sucursal al recibirlo en sus Entradas'
+                    : 'Todavía no sale'}
+                </span>
+              </div>
+            ))}
         </div>
       )}
 

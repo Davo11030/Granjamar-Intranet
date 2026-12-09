@@ -10,7 +10,7 @@ import AgregarBoton from '../../components/AgregarBoton'
 import { useToast } from '../../context/ToastContext'
 import { useAuth } from '../../context/AuthContext'
 import usePaginacion from '../../hooks/usePaginacion'
-import { getEntradas, getEntrada, cambiarEstadoEntrada, getHistorialEstadoEntrada, eliminarEntrada } from '../../api/entradas'
+import { getEntradas, getEntrada, cambiarEstadoEntrada, getHistorialEstadoEntrada, eliminarEntrada, getEmbarquesPorRecibir } from '../../api/entradas'
 import { abrirArchivoDocumento } from '../../api/documentos'
 import { formatearFecha, formatearFechaHora } from '../../utils/fecha'
 import { avisar } from '../../utils/avisoCarga'
@@ -38,6 +38,13 @@ export default function Entradas() {
   const [detalle, setDetalle] = useState(null)
   const [cancelar, setCancelar] = useState(null) // la entrada que se va a cancelar (pide confirmación)
   const [cancelando, setCancelando] = useState(false)
+  // Embarques que van en camino hacia la sucursal del usuario: al llegar se reciben aquí (eso confirma la llegada).
+  const [porRecibir, setPorRecibir] = useState([])
+  useEffect(() => {
+    if (!puede('compras', 'crear')) return
+    getEmbarquesPorRecibir().then((r) => setPorRecibir(r.data || [])).catch(() => setPorRecibir([]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const cargar = () => {
     getEntradas().then((r) => setDatos(r.data)).catch(avisar('No se pudieron cargar las entradas', () => setErrorCarga(true))).finally(() => setCargando(false))
@@ -133,6 +140,26 @@ export default function Entradas() {
           />
           {puede('compras', 'crear') && <AgregarBoton onClick={() => setModal(true)}>Entrada</AgregarBoton>}
         </div>
+
+        {porRecibir.length > 0 && (
+          <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
+            <p className="mb-2 text-sm font-bold text-sky-800">🚚 Embarques en camino hacia tu sucursal</p>
+            <div className="flex flex-col gap-2">
+              {porRecibir.map((e) => (
+                <div key={e.id} className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="font-semibold">Embarque #{e.numero || e.id}</span>
+                  <span className="text-gray-600">
+                    {e.origen || '—'} → {e.destino || '—'} · salió el {formatearFecha(e.fechaRegistro)} ·{' '}
+                    {(e.lotes || []).reduce((t, l) => t + Number(l.kilos || 0), 0).toLocaleString('es-MX', { maximumFractionDigits: 3 })} kg
+                  </span>
+                  <button className="gm-pill" onClick={() => navigate(`/entradas/traspaso?embarque=${e.id}`)}>
+                    Recibir
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {cargando ? (
           <Cargando />

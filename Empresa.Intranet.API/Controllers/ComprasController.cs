@@ -266,13 +266,21 @@ public class ComprasController : ControllerBase
             && e.Direccion.Empresa.Tipo != null && e.Direccion.Empresa.Tipo.ToLower() == "interna"
             && !_context.Compras.Any(c => c.Activo && c.IdEmbarque == e.Id));
 
+    // Locaciones del usuario actual (vacío = sin locaciones: administrador o almacén general, ve todas).
+    private Task<List<uint>> MisLocacionesAsync() =>
+        _context.UsuariosDireccion.Where(l => l.IdUsuario == this.IdUsuarioActual() && l.Direccion.Activo)
+            .Select(l => l.IdDireccion).ToListAsync();
+
     // GET api/compras/traspaso/embarques — los embarques por recibir con sus lotes (caducidad, costo y documento del
     // lote) y los kilos que salieron, para llenar el traspaso.
     [RequierePermiso("compras", "crear")]
     [HttpGet("traspaso/embarques")]
     public async Task<IActionResult> GetEmbarquesPorRecibir()
     {
+        // Cada sucursal ve solo lo que va hacia ella: el que recibe es quien confirma que llegó.
+        var mias = await MisLocacionesAsync();
         var embarques = await EmbarquesPorRecibir().AsNoTracking()
+            .Where(e => mias.Count == 0 || (e.IdDireccion != null && mias.Contains(e.IdDireccion.Value)))
             .Include(e => e.Direccion)
             .Include(e => e.DireccionOrigen)
             .Include(e => e.HistorialMovimiento)
@@ -318,6 +326,11 @@ public class ComprasController : ControllerBase
         var embarque = await EmbarquesPorRecibir().Include(e => e.SolicitudDetalles)
             .FirstOrDefaultAsync(e => e.Id == dto.IdEmbarque);
         if (embarque == null) return "Ese embarque no se puede recibir: no existe, no tiene Solicitud, no va a una bodega de Granjamar o ya se recibió";
+        var mias = await MisLocacionesAsync();
+        if (mias.Count > 0 && (embarque.IdDireccion == null || !mias.Contains(embarque.IdDireccion.Value)))
+            return "Este embarque va a otra sucursal: lo recibe esa sucursal";
+        if (dto.Detalles.Any(d => d.IdDireccion != embarque.IdDireccion))
+            return "El traspaso entra a la bodega a la que se mandó el embarque";
         var salio = embarque.SolicitudDetalles.GroupBy(d => d.IdExistencia).ToDictionary(g => g.Key, g => g.Sum(d => d.Kilos));
         foreach (var g in dto.Detalles.GroupBy(d => d.IdExistencia))
         {
@@ -743,6 +756,13 @@ public class ComprasController : ControllerBase
                                        && u.IdDepartamento == detalle.IdDepartamento);
             if (ubicacion != null)
                 ubicacion.CantidadKilos -= detalle.Kilos;
+        }
+
+        // Un traspaso cancelado regresa su embarque a "por recibir".
+        if (compra.IdEmbarque != null)
+        {
+            var embarque = await _context.Embarques.FindAsync(compra.IdEmbarque.Value);
+            if (embarque != null) { embarque.FechaLlegada = null; embarque.IdUsuarioLlegada = null; }
         }
 
         // Soft delete

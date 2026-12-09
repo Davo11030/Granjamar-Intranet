@@ -73,7 +73,12 @@ export default function Embarques() {
       anio: g[0].fechaRegistro ? Number(diaLocal(g[0].fechaRegistro).slice(0, 4)) : null,
       estado: g.every((x) => x.estado === 'Completado') ? 'Completado' : 'En proceso',
       // Viaje: ya salió (tiene Solicitud) y si ya llegó a todos sus destinos.
-      viaje: g.every((x) => x.fechaLlegada) ? 'Llegó' : g.some((x) => x.solicitudCompleta) ? 'En camino' : null,
+      // Solo los destinos que son sucursales de Granjamar confirman la llegada (al recibirlo en sus Entradas).
+      viaje: (() => {
+        const sucursales = g.filter((x) => x.destinoGranjamar && x.solicitudCompleta)
+        if (sucursales.length === 0) return null
+        return sucursales.every((x) => x.fechaLlegada) ? 'Llegó' : 'En camino'
+      })(),
       activo: g.some((x) => x.activo !== false),
     }))
   }, [registrosFiltrados])

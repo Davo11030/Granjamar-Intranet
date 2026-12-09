@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import Layout from '../Layout'
 import PageHeader from '../PageHeader'
 import AgregarBoton from '../AgregarBoton'
@@ -67,6 +67,7 @@ export default function EntradaForm({ modo, idEditar }) {
   // Traspaso: se recibe un embarque que ya salió hacia una bodega de Granjamar; sus lotes llenan la tabla.
   const [embarques, setEmbarques] = useState([])
   const [idEmbarque, setIdEmbarque] = useState('')
+  const [parametros] = useSearchParams()
   const [filas, setFilas] = useState([{ ...FILA }])
   const [numeroContenedor, setNumeroContenedor] = useState('')
   const [guardando, setGuardando] = useState(false)
@@ -158,6 +159,13 @@ export default function EntradaForm({ modo, idEditar }) {
       })),
     )
   }
+
+  // Desde el aviso "Recibir" de Entradas llega el embarque ya elegido.
+  useEffect(() => {
+    const pedido = parametros.get('embarque')
+    if (esTraspaso && pedido && !idEmbarque && embarques.some((e) => String(e.id) === pedido)) elegirEmbarque(pedido)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embarques])
 
   const cols = esTraspaso
     ? ['cantidad', 'codigoProducto', 'articulo', 'lote', 'caducidad', 'costo', 'numeroDocumento']
@@ -401,7 +409,7 @@ export default function EntradaForm({ modo, idEditar }) {
 
           {esTraspaso && !idEditar && (
             <label className="text-sm font-semibold text-teal">
-              Embarque que llega
+              Embarque que llega (al guardar queda confirmado que llegó)
               <select className="gm-input mt-1 w-80" value={idEmbarque} onChange={(e) => elegirEmbarque(e.target.value)}>
                 <option value="">{embarques.length ? 'Selecciona…' : 'No hay embarques por recibir'}</option>
                 {embarques.map((e) => (
@@ -417,6 +425,8 @@ export default function EntradaForm({ modo, idEditar }) {
             Bodega de destino
             <select
               className="gm-input mt-1 w-64"
+              disabled={esTraspaso && !!idEmbarque}
+              title={esTraspaso && idEmbarque ? 'El traspaso entra a la bodega a la que se mandó el embarque' : undefined}
               value={idDireccion}
               onChange={(e) => {
                 setIdDireccion(e.target.value)

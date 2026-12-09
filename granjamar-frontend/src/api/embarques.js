@@ -13,8 +13,6 @@ export const crearRequisicion = (datos) => api.post('/Embarques/requisicion', da
 export const actualizarRequisicion = (id, datos) => api.put(`/Embarques/${id}/requisicion`, datos)
 // El Ciego de carga de todo el número de embarque: { destinos: [{ idEmbarque, tarimas: [código de cada tarima, en orden] }] }.
 export const guardarCiego = (id, datos) => api.put(`/Embarques/${id}/ciego`, datos)
-// Confirma (llego = true) o quita la llegada del producto a su destino.
-export const confirmarLlegadaEmbarque = (id, llego = true) => api.put(`/Embarques/${id}/llegada`, { llego })
 export const cambiarEstadoEmbarque = (id, datos) => api.put(`/Embarques/${id}/estado`, datos)
 export const marcarDocumentoEmbarque = (id, datos) => api.put(`/Embarques/${id}/documento`, datos)
 export const guardarSolicitud = (id, datos) => api.put(`/Embarques/${id}/solicitud`, datos)
