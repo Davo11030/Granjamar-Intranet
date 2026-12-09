@@ -354,6 +354,7 @@ public class ComprasController : ControllerBase
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
         var errorArchivos = await ValidarArchivosDocumentosAsync(dto) ?? await ValidarTraspasoAsync(dto);
         if (errorArchivos != null) return BadRequest(new { mensaje = errorArchivos });
+        if (dto.Estado != null && !EstadosValidos.Contains(dto.Estado)) return BadRequest(new { mensaje = "Estado inválido" });
         var tipoMovimiento = await _context.TiposMovimiento
             .FirstOrDefaultAsync(t => t.Nombre.ToLower().Contains("compra"));
         if (tipoMovimiento == null)
@@ -461,7 +462,8 @@ public class ComprasController : ControllerBase
             NumeroContenedor = dto.NumeroContenedor,
             FolioEmpresa = string.IsNullOrWhiteSpace(dto.FolioEmpresa) ? null : dto.FolioEmpresa.Trim(),
             UrlFactura = dto.UrlFactura,
-            IdEmbarque = dto.IdEmbarque
+            IdEmbarque = dto.IdEmbarque,
+            Estado = dto.Estado ?? "Solicitado"
         };
 
         _context.Compras.Add(compra);

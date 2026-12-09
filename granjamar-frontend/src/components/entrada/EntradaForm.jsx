@@ -309,6 +309,8 @@ export default function EntradaForm({ modo, idEditar }) {
         urlFactura: modo === 'nacional' ? facturas || null : null,
         numeroEmbarque: esTraspaso ? 'TRASPASO' : esInternacional ? pedimentos || null : null,
         idEmbarque: esTraspaso && idEmbarque ? Number(idEmbarque) : null,
+        // Internacional y traspaso se reciben de inmediato: nacen completados. Al corregir no se toca el estado.
+        estado: !idEditar && (esInternacional || esTraspaso) ? 'Completado' : null,
         numeroContenedor: esInternacional ? numeroContenedor || null : null,
         transporte:
           idChofer || idTractocamion
