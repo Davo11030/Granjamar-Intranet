@@ -58,7 +58,7 @@ export default function ModalRecuperarContrasena({ abierto, onCerrar }) {
 
   const restablecer = async () => {
     setError('')
-    if (nueva.length < 4) return setError('La nueva contraseña debe tener al menos 4 caracteres')
+    if (nueva.length < 8) return setError('La nueva contraseña debe tener al menos 8 caracteres')
     if (nueva !== confirmar) return setError('Las contraseñas no coinciden')
     setCargando(true)
     try {

@@ -26,8 +26,8 @@ export default function Login() {
       navigate('/')
     } catch (e) {
       setError(
-        e.response?.status === 401
-          ? 'Usuario o contraseña incorrectos'
+        e.response?.status === 401 || e.response?.status === 429
+          ? e.response?.data?.mensaje || 'Usuario o contraseña incorrectos'
           : 'No se pudo conectar con el servidor',
       )
     } finally {

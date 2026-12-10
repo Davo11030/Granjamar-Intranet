@@ -68,9 +68,10 @@ export function armarCorte(cobros, anticipos = 0) {
         fecha: c.fecha,
         cliente: c.cliente,
         tipo,
-        serieFactura: f.serieFactura || '',
+        // La serie sola (sin número) no dice nada: solo se muestra junto con su factura o remisión.
+        serieFactura: f.factura ? f.serieFactura || '' : '',
         factura: f.factura || '',
-        serieRemision: f.serieRemision || '',
+        serieRemision: f.remision ? f.serieRemision || '' : '',
         remision: f.remision || '',
         cuenta: c.cuenta || '',
         dolares: i === 0 && tipo === 'DLS' ? Number(c.montoDolares || 0) : null,

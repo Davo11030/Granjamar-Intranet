@@ -78,12 +78,21 @@ public class ClientesController : ControllerBase
             || await _permisoService.TienePermisoAsync(id, "ventas", "editar");
     }
 
+    // Dos clientes activos con el mismo nombre se confunden al buscar en ventas: se pide usar el que ya existe.
+    private async Task<string?> NombreRepetidoAsync(string? nombre, uint? idActual = null)
+    {
+        var n = (nombre ?? "").Trim();
+        var otro = await _context.Clientes.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Activo && c.Nombre == n && (idActual == null || c.Id != idActual));
+        return otro == null ? null : $"Ya existe el cliente \"{otro.Nombre}\" (RFC {otro.Rfc}): búscalo en la lista en vez de darlo de alta otra vez";
+    }
+
     [HttpPost]
     public async Task<IActionResult> Crear([FromBody] CrearClienteDto dto)
     {
         if (!await PuedeAsync("crear"))
             return this.SinPermiso();
-        var error = ValidarCliente(dto);
+        var error = ValidarCliente(dto) ?? await NombreRepetidoAsync(dto.Nombre);
         if (error != null) return BadRequest(new { mensaje = error });
 
         var item = new Cliente
@@ -124,7 +133,7 @@ public class ClientesController : ControllerBase
     {
         if (!await PuedeAsync("editar"))
             return this.SinPermiso();
-        var error = ValidarCliente(dto);
+        var error = ValidarCliente(dto) ?? await NombreRepetidoAsync(dto.Nombre, id);
         if (error != null) return BadRequest(new { mensaje = error });
 
         var item = await _context.Clientes

@@ -166,6 +166,17 @@ export default function ResguardoMovimiento({ modo }) {
     [filas],
   )
 
+  // Las cajas y los kilos se pueden corregir a mano: se avisa cuando ya no cuadran entre sí (con peso fijo por caja).
+  const noCuadra = (f) => {
+    const peso = Number(productoDe(f.codigoProducto)?.pesoCaja) || 0
+    if (f.cajasPorTarima !== '' && f.tarimas !== '' && f.cajas !== '' &&
+        Math.abs(Number(f.cajasPorTarima) * Number(f.tarimas) - Number(f.cajas)) > 0.005)
+      return `${f.cajasPorTarima} × ${f.tarimas} tarimas = ${Number(f.cajasPorTarima) * Number(f.tarimas)} cajas`
+    if (peso > 0 && f.cajas !== '' && f.kilos !== '' && Math.abs(Number(f.cajas) * peso - Number(f.kilos)) > 0.0005)
+      return `${f.cajas} cajas × ${peso} kg = ${Math.round(Number(f.cajas) * peso * 1000) / 1000} kg`
+    return ''
+  }
+
   const guardar = async () => {
     if (!cab.idDireccionDestino) return toast.advertencia('Elige la bodega que recibe')
     const validas = filas.filter((f) => f.codigoProducto || f.idUbicacionOrigen || Number(f.kilos) > 0)
@@ -371,6 +382,11 @@ export default function ResguardoMovimiento({ modo }) {
                     <td>{numero('cajas')}</td>
                     <td>
                       {numero('kilos', { className: `w-28 bg-transparent text-right text-sm font-semibold outline-none ${excede ? 'text-cancelar' : ''}` })}
+                      {noCuadra(f) && (
+                        <span className="block text-right text-xs font-semibold text-amber-700" title="Revisa las cajas o los kilos">
+                          {noCuadra(f)}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <select

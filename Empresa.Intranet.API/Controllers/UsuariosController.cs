@@ -28,16 +28,47 @@ public class UsuariosController : ControllerBase
         _auditoria = auditoria;
     }
 
+    // Intentos fallidos de inicio de sesión por usuario: tras 5 seguidos el usuario queda bloqueado 5 minutos (evita probar
+    // contraseñas una tras otra). Vive en memoria: reiniciar la API lo limpia.
+    private const int IntentosMaximos = 5;
+    private static readonly TimeSpan Bloqueo = TimeSpan.FromMinutes(5);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Fallos, DateTime? Hasta)> _intentos = new();
+
+    // Contraseña mínima para cualquier contraseña nueva.
+    public const int LargoMinimoContrasena = 8;
+    public static string? ErrorContrasena(string? c) =>
+        string.IsNullOrEmpty(c) || c.Length < LargoMinimoContrasena
+            ? $"La contraseña debe tener al menos {LargoMinimoContrasena} caracteres"
+            : null;
+
     // POST api/usuarios/login
     [HttpPost("login")]
     [AllowAnonymous]
     public async Task<IActionResult> Login([FromBody] LoginRequestDto request)
     {
+        var clave = (request.Nombre ?? "").Trim().ToLowerInvariant();
+        if (_intentos.TryGetValue(clave, out var previo) && previo.Hasta > DateTime.UtcNow)
+        {
+            var minutos = Math.Max(1, (int)Math.Ceiling((previo.Hasta.Value - DateTime.UtcNow).TotalMinutes));
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new { mensaje = $"Demasiados intentos fallidos. Espera {minutos} min y vuelve a intentarlo." });
+        }
+
         var usuario = await _context.Usuarios
             .FirstOrDefaultAsync(u => u.Nombre == request.Nombre);
 
-        if (usuario == null || !BCrypt.Net.BCrypt.Verify(request.Contrasena, usuario.Contrasena))
+        if (usuario == null || string.IsNullOrEmpty(request.Contrasena) || !BCrypt.Net.BCrypt.Verify(request.Contrasena, usuario.Contrasena))
+        {
+            var actual = _intentos.AddOrUpdate(clave, (1, null), (_, v) => (v.Hasta != null ? 1 : v.Fallos + 1, null));
+            if (actual.Fallos >= IntentosMaximos)
+            {
+                _intentos[clave] = (0, DateTime.UtcNow.Add(Bloqueo));
+                return StatusCode(StatusCodes.Status429TooManyRequests,
+                    new { mensaje = $"Demasiados intentos fallidos. Espera {Bloqueo.TotalMinutes:0} min y vuelve a intentarlo." });
+            }
             return Unauthorized(new { mensaje = "Usuario o contraseña incorrectos" });
+        }
+        _intentos.TryRemove(clave, out _);
 
         if (!usuario.Activo)
             return Unauthorized(new { mensaje = "Este usuario fue dado de baja. Pide al administrador que lo reactive." });
@@ -128,8 +159,8 @@ public class UsuariosController : ControllerBase
         if (!BCrypt.Net.BCrypt.Verify(dto.ContrasenaActual, usuario.Contrasena))
             return BadRequest(new { mensaje = "La contraseña actual no es correcta" });
 
-        if (string.IsNullOrEmpty(dto.ContrasenaNueva) || dto.ContrasenaNueva.Length < 4)
-            return BadRequest(new { mensaje = "La nueva contraseña debe tener al menos 4 caracteres" });
+        if (ErrorContrasena(dto.ContrasenaNueva) is { } errorNueva)
+            return BadRequest(new { mensaje = errorNueva });
 
         usuario.Contrasena = BCrypt.Net.BCrypt.HashPassword(dto.ContrasenaNueva);
         await _context.SaveChangesAsync();
@@ -211,6 +242,8 @@ public class UsuariosController : ControllerBase
             .FirstOrDefaultAsync();
         if (solicitud == null)
             return BadRequest(new { mensaje = "No hay una solicitud aprobada para este usuario" });
+        if (ErrorContrasena(dto.ContrasenaNueva) is { } errorRestablecer)
+            return BadRequest(new { mensaje = errorRestablecer });
 
         usuario.Contrasena = BCrypt.Net.BCrypt.HashPassword(dto.ContrasenaNueva);
         solicitud.Estado = "Completada";
@@ -370,6 +403,7 @@ public class UsuariosController : ControllerBase
         var idsLocaciones = IdsLocaciones(dto);
         var errorLocacion = await ValidarLocacionesAsync(idsLocaciones);
         if (errorLocacion != null) return BadRequest(new { mensaje = errorLocacion });
+        if (ErrorContrasena(dto.Contrasena) is { } errorAlta) return BadRequest(new { mensaje = errorAlta });
 
         var usuario = new Usuario
         {
@@ -433,6 +467,8 @@ public class UsuariosController : ControllerBase
         var antes = new { usuario.Id, usuario.Nombre, usuario.Puesto, usuario.Correo, Locaciones = await NombresLocacionesAsync(id) };
         var cambioContrasena = !string.IsNullOrEmpty(dto.Contrasena);
 
+        if (cambioContrasena && ErrorContrasena(dto.Contrasena) is { } errorEdicion)
+            return BadRequest(new { mensaje = errorEdicion });
         usuario.Nombre = nombre;
         usuario.Puesto = dto.Puesto.Trim();
         usuario.Correo = correo;

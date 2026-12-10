@@ -169,7 +169,9 @@ export default function Produccion() {
     try {
       await guardarInventarioProduccion(fecha, lineas)
       toast.exito('Tabla de producción guardada')
-      await cargar()
+      // Las existencias cambiaron al guardar: se vuelven a leer junto con la tabla, si no lo guardado se contaría dos
+      // veces como disponible (lo que ya salió de Conpaq + lo que el renglón tiene guardado).
+      await Promise.all([cargar(), getUbicaciones().then((r) => setUbicacionesTodas(r.data))])
     } catch (e) {
       toast.error(e.response?.data?.mensaje || 'No se pudo guardar la tabla de producción')
     } finally {

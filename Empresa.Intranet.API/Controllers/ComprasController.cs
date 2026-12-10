@@ -195,6 +195,10 @@ public class ComprasController : ControllerBase
             if (b == null || !b.Activo) return "Una de las bodegas de destino no existe o está dada de baja";
             if (string.Equals(b.Empresa?.Tipo, "resguardo", StringComparison.OrdinalIgnoreCase))
                 return $"{b.DireccionTexto} es de {b.Empresa!.Nombre} (resguardo): el producto se manda ahí con el traspaso desde Conpaq";
+            // Un proveedor o un cliente no es bodega: el producto entra a una bodega de Granjamar (o de consignación).
+            if (string.Equals(b.Empresa?.Tipo, "proveedor", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(b.Empresa?.Tipo, "cliente", StringComparison.OrdinalIgnoreCase))
+                return $"{b.DireccionTexto} es de {b.Empresa!.Nombre} ({b.Empresa.Tipo}): la entrada va a una bodega de Granjamar";
         }
         return null;
     }

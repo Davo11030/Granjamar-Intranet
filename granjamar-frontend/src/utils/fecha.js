@@ -15,7 +15,8 @@ export const formatearHora = (fecha) => {
   return new Date(fecha).toLocaleTimeString('es-MX', {
     timeZone: ZONA,
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    hour12: true, // siempre con a.m./p.m. (algunas computadoras usan 24 h por defecto en es-MX)
   })
 }
 
@@ -27,7 +28,8 @@ export const formatearFechaHora = (fecha) => {
     month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    hour12: true, // siempre con a.m./p.m. (algunas computadoras usan 24 h por defecto en es-MX)
   })
 }
 

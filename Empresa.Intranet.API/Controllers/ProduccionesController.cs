@@ -323,7 +323,10 @@ public class ProduccionesController : ControllerBase
             if (f.Etapa != ProduccionReporteFila.Salida) continue;
 
             historial ??= _context.HistorialesMovimiento.Add(new HistorialMovimiento { FechaRegistro = dia, IdUsuario = usuario }).Entity;
-            var origenLote = f.IdExistenciaOrigen.HasValue ? (await _context.Existencias.FindAsync(f.IdExistenciaOrigen.Value))?.Lote : null;
+            var existenciaOrigen = f.IdExistenciaOrigen.HasValue ? await _context.Existencias.FindAsync(f.IdExistenciaOrigen.Value) : null;
+            var origenLote = existenciaOrigen?.Lote;
+            // El producto procesado caduca cuando caducaba la materia prima de la que salió.
+            var caducidadOrigen = existenciaOrigen?.Caducidad;
             if (f.LoteOriginal && origenLote == null)
                 return BadRequest(new { mensaje = $"No se conoce el lote de origen de {f.CodigoProducto}: escribe el lote de la salida." });
             var idDireccionIngreso = await _prod.DireccionIngresoAsync(f.IdDireccionOrigen);
@@ -343,7 +346,7 @@ public class ProduccionesController : ControllerBase
             else
                 nombreLote = f.Lote ?? await _prod.LoteAutomaticoAsync(dia);
 
-            var lote = new Existencia { Lote = nombreLote, CodigoProducto = f.CodigoProducto, LoteOrigen = origenLote };
+            var lote = new Existencia { Lote = nombreLote, CodigoProducto = f.CodigoProducto, LoteOrigen = origenLote, Caducidad = caducidadOrigen };
             _context.Existencias.Add(lote);
             _context.UbicacionesProducto.Add(new UbicacionProducto { Existencia = lote, IdDireccion = idDireccionIngreso, CantidadKilos = kilosLote });
             var det = new DetalleMovimiento { HistorialMovimiento = historial, Existencia = lote, Kilos = kilosLote, IdTipoMovimiento = idIngreso, IdDireccion = idDireccionIngreso };
@@ -355,7 +358,7 @@ public class ProduccionesController : ControllerBase
 
             if (kilosExtra > 0)
             {
-                var loteExtra = new Existencia { Lote = await _prod.LoteAutomaticoAsync(dia), CodigoProducto = f.CodigoProducto, LoteOrigen = origenLote };
+                var loteExtra = new Existencia { Lote = await _prod.LoteAutomaticoAsync(dia), CodigoProducto = f.CodigoProducto, LoteOrigen = origenLote, Caducidad = caducidadOrigen };
                 _context.Existencias.Add(loteExtra);
                 _context.UbicacionesProducto.Add(new UbicacionProducto { Existencia = loteExtra, IdDireccion = idDireccionIngreso, CantidadKilos = kilosExtra });
                 var detExtra = new DetalleMovimiento { HistorialMovimiento = historial, Existencia = loteExtra, Kilos = kilosExtra, IdTipoMovimiento = idIngreso, IdDireccion = idDireccionIngreso };

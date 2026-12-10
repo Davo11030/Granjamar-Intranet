@@ -51,7 +51,7 @@ export default function ModalPerfil({ abierto, onCerrar }) {
 
   const guardarContrasena = async () => {
     if (!contrasenaActual) return toast.advertencia('Escribe tu contraseña actual')
-    if (contrasenaNueva.length < 4) return toast.advertencia('La nueva contraseña debe tener al menos 4 caracteres')
+    if (contrasenaNueva.length < 8) return toast.advertencia('La nueva contraseña debe tener al menos 8 caracteres')
     if (contrasenaNueva !== confirmar) return toast.advertencia('Las contraseñas nuevas no coinciden')
     setCambiando(true)
     try {

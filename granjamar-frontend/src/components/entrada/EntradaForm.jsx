@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { crearEntrada, getEntrada, actualizarEntrada, getEmbarquesPorRecibir } from '../../api/entradas'
 import { getEmpresas, crearEmpresa, getDirecciones } from '../../api/destinos'
-import { esBodegaRestringida } from '../../utils/ubicaciones'
+import { esEmpresaInterna } from '../../utils/ubicaciones'
 import { getProductos } from '../../api/inventario'
 import { getChoferes, getTractocamiones } from '../../api/operadores'
 import {
@@ -52,7 +52,7 @@ export default function EntradaForm({ modo, idEditar }) {
   const esTraspaso = modo === 'traspaso'
   const esInternacional = modo === 'internacional'
   const navigate = useNavigate()
-  const { usuario } = useAuth()
+  const { usuario, puede } = useAuth()
   const toast = useToast()
 
   const [empresas, setEmpresas] = useState([])
@@ -397,13 +397,16 @@ export default function EntradaForm({ modo, idEditar }) {
                         </option>
                       ))}
                   </select>
-                  <button
-                    type="button"
-                    className="text-sm font-semibold text-teal"
-                    onClick={() => setAgregandoOrigen(true)}
-                  >
-                    + Nuevo
-                  </button>
+                  {/* Dar de alta un origen nuevo es dar de alta una empresa: solo quien tiene ese permiso. */}
+                  {puede('empresas', 'crear') && (
+                    <button
+                      type="button"
+                      className="text-sm font-semibold text-teal"
+                      onClick={() => setAgregandoOrigen(true)}
+                    >
+                      + Nuevo
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -436,7 +439,8 @@ export default function EntradaForm({ modo, idEditar }) {
               }}
             >
               <option value="">Selecciona…</option>
-              {direcciones.filter((d) => !esBodegaRestringida(empresas, d.idEmpresa)).map((d) => (
+              {/* Las entradas solo llegan a bodegas de Granjamar (consignación y resguardo tienen su propio menú). */}
+              {direcciones.filter((d) => esEmpresaInterna(empresas, d.idEmpresa)).map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.direccion} {d.municipio ? `— ${d.municipio}` : ''} {d.empresa ? `(${d.empresa})` : ''}
                 </option>

@@ -124,6 +124,10 @@ public class ProductosController : ControllerBase
     {
         if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "productos", "crear"))
             return this.SinPermiso();
+        // El código se usa para buscar y ligar todo el inventario: sin espacios (" CAM1620" sería otro producto).
+        dto.Codigo = (dto.Codigo ?? "").Trim();
+        if (dto.Codigo.Length == 0) return BadRequest(new { mensaje = "Escribe el código del producto" });
+        if (dto.Codigo.Any(char.IsWhiteSpace)) return BadRequest(new { mensaje = "El código del producto no puede llevar espacios" });
         var errorDatos = await ValidarDatosAsync(dto);
         if (errorDatos != null) return BadRequest(new { mensaje = errorDatos });
         var existente = await _context.Productos.FirstOrDefaultAsync(p => p.Codigo == dto.Codigo);

@@ -156,8 +156,8 @@ export default function Usuarios() {
   const guardarUsuario = async () => {
     if (!form.nombre.trim()) return toast.advertencia('El nombre de usuario es obligatorio')
     if (!form.puesto) return toast.advertencia('Elige el puesto del usuario')
-    if (!form.contrasena || form.contrasena.length < 4)
-      return toast.advertencia('La contraseña debe tener al menos 4 caracteres')
+    if (!form.contrasena || form.contrasena.length < 8)
+      return toast.advertencia('La contraseña debe tener al menos 8 caracteres')
     setGuardando(true)
     try {
       await crearUsuario({ ...form, nombre: form.nombre.trim(), idsDireccion: form.idsDireccion.map(Number), idUsuario: actual?.id })
@@ -180,8 +180,8 @@ export default function Usuarios() {
   const guardarEdicion = async () => {
     if (!formEdit.nombre.trim()) return toast.advertencia('El nombre de usuario es obligatorio')
     if (!formEdit.puesto) return toast.advertencia('Elige el puesto del usuario')
-    if (formEdit.contrasena && formEdit.contrasena.length < 4)
-      return toast.advertencia('La contraseña debe tener al menos 4 caracteres')
+    if (formEdit.contrasena && formEdit.contrasena.length < 8)
+      return toast.advertencia('La contraseña debe tener al menos 8 caracteres')
     setGuardando(true)
     try {
       await actualizarUsuario(formEdit.id, {
