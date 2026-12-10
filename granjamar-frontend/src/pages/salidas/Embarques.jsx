@@ -12,6 +12,7 @@ import { getEmbarques } from '../../api/embarques'
 import { getDirecciones } from '../../api/destinos'
 import { getClientes } from '../../api/clientes'
 import { avisar } from '../../utils/avisoCarga'
+import { CONFIRMAR_RECIBIDO_SUCURSALES } from '../../utils/sucursales'
 import { diaLocal } from '../../utils/fecha'
 
 export default function Embarques() {
@@ -75,6 +76,7 @@ export default function Embarques() {
       // Viaje: ya salió (tiene Solicitud) y si ya llegó a todos sus destinos.
       // Solo los destinos que son sucursales de Granjamar confirman la llegada (al recibirlo en sus Entradas).
       viaje: (() => {
+        if (!CONFIRMAR_RECIBIDO_SUCURSALES) return null
         const sucursales = g.filter((x) => x.destinoGranjamar && x.solicitudCompleta)
         if (sucursales.length === 0) return null
         return sucursales.every((x) => x.fechaLlegada) ? 'Llegó' : 'En camino'

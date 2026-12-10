@@ -1,4 +1,5 @@
 import { formatearFechaHora } from '../../utils/fecha'
+import { CONFIRMAR_RECIBIDO_SUCURSALES } from '../../utils/sucursales'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import Layout from '../../components/Layout'
@@ -211,7 +212,7 @@ export default function EmbarqueDetalle() {
       </div>
 
       {/* Viaje a una sucursal de Granjamar: la llegada la confirma la sucursal que recibe, desde sus Entradas. */}
-      {hermanos.some((h) => h.destinoGranjamar && h.solicitudCompleta) && (
+      {CONFIRMAR_RECIBIDO_SUCURSALES && hermanos.some((h) => h.destinoGranjamar && h.solicitudCompleta) && (
         <div className="mx-auto mb-6 flex max-w-4xl flex-col gap-2 px-6">
           {hermanos
             .map((h, hi) => ({ h, hi }))

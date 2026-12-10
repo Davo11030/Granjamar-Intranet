@@ -14,6 +14,7 @@ import { getEntradas, getEntrada, cambiarEstadoEntrada, getHistorialEstadoEntrad
 import { abrirArchivoDocumento } from '../../api/documentos'
 import { formatearFecha, formatearFechaHora } from '../../utils/fecha'
 import { avisar } from '../../utils/avisoCarga'
+import { CONFIRMAR_RECIBIDO_SUCURSALES } from '../../utils/sucursales'
 
 const ESTADOS_COMPRA = ['Solicitado', 'Pendiente por recibir', 'Pendiente por pagar', 'Completado']
 const ESTADO_COMPRA_CLASE = {
@@ -41,7 +42,7 @@ export default function Entradas() {
   // Embarques que van en camino hacia la sucursal del usuario: al llegar se reciben aquí (eso confirma la llegada).
   const [porRecibir, setPorRecibir] = useState([])
   useEffect(() => {
-    if (!puede('compras', 'crear')) return
+    if (!CONFIRMAR_RECIBIDO_SUCURSALES || !puede('compras', 'crear')) return
     getEmbarquesPorRecibir().then((r) => setPorRecibir(r.data || [])).catch(() => setPorRecibir([]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
