@@ -38,8 +38,7 @@ public class CrearCompraDto
     // Folio de la empresa para esta entrada (consignación).
     public string? FolioEmpresa { get; set; }
     public string? UrlFactura { get; set; }
-    // Estado con el que nace la entrada (internacional y traspaso: "Completado", porque se reciben de inmediato).
-    // Sin él queda "Solicitado".
+    // Estado con el que nace la entrada. Todas las entradas se reciben de inmediato: sin él queda "Completado".
     public string? Estado { get; set; }
     // Traspaso: el embarque que se recibe (obligatorio en un traspaso).
     public uint? IdEmbarque { get; set; }

@@ -467,7 +467,7 @@ public class ComprasController : ControllerBase
             FolioEmpresa = string.IsNullOrWhiteSpace(dto.FolioEmpresa) ? null : dto.FolioEmpresa.Trim(),
             UrlFactura = dto.UrlFactura,
             IdEmbarque = dto.IdEmbarque,
-            Estado = dto.Estado ?? "Solicitado"
+            Estado = dto.Estado ?? "Completado"
         };
 
         _context.Compras.Add(compra);
