@@ -34,6 +34,12 @@ public class UsuariosController : ControllerBase
     private static readonly TimeSpan Bloqueo = TimeSpan.FromMinutes(5);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Fallos, DateTime? Hasta)> _intentos = new();
 
+    // Restablecer contraseña: el código que da el administrador al aprobar vale 30 minutos y 5 intentos.
+    private static readonly TimeSpan VigenciaCodigo = TimeSpan.FromMinutes(30);
+    private const int IntentosCodigoMaximos = 5;
+    private static bool Vencida(SolicitudContrasena s) =>
+        s.Estado == "Aprobada" && (s.FechaResolucion == null || s.FechaResolucion.Value.Add(VigenciaCodigo) < DateTime.UtcNow);
+
     // Contraseña mínima para cualquier contraseña nueva.
     public const int LargoMinimoContrasena = 8;
     public static string? ErrorContrasena(string? c) =>
@@ -182,6 +188,11 @@ public class UsuariosController : ControllerBase
 
         if (usuario != null)
         {
+            // Una aprobación cuyo código ya venció deja de contar: se puede pedir otra.
+            var aprobadas = await _context.SolicitudesContrasena.Where(s => s.IdUsuario == usuario.Id && s.Estado == "Aprobada").ToListAsync();
+            foreach (var vieja in aprobadas.Where(Vencida)) { vieja.Estado = "Vencida"; vieja.CodigoHash = null; }
+            await _context.SaveChangesAsync();
+
             var yaActiva = await _context.SolicitudesContrasena.AnyAsync(s =>
                 s.IdUsuario == usuario.Id && (s.Estado == "Pendiente" || s.Estado == "Aprobada"));
 
@@ -219,6 +230,7 @@ public class UsuariosController : ControllerBase
             .OrderByDescending(s => s.FechaSolicitud)
             .FirstOrDefaultAsync();
 
+        if (solicitud != null && Vencida(solicitud)) solicitud = null;
         return Ok(new EstadoSolicitudDto { Estado = solicitud?.Estado ?? "Ninguna" });
     }
 
@@ -242,10 +254,31 @@ public class UsuariosController : ControllerBase
             .FirstOrDefaultAsync();
         if (solicitud == null)
             return BadRequest(new { mensaje = "No hay una solicitud aprobada para este usuario" });
+        if (Vencida(solicitud) || solicitud.CodigoHash == null)
+        {
+            solicitud.Estado = "Vencida";
+            solicitud.CodigoHash = null;
+            await _context.SaveChangesAsync();
+            return BadRequest(new { mensaje = "El código ya venció. Vuelve a pedir el restablecimiento." });
+        }
+        if (string.IsNullOrWhiteSpace(dto.Codigo) || !BCrypt.Net.BCrypt.Verify(dto.Codigo.Trim(), solicitud.CodigoHash))
+        {
+            solicitud.IntentosCodigo++;
+            if (solicitud.IntentosCodigo >= IntentosCodigoMaximos)
+            {
+                solicitud.Estado = "Rechazada";
+                solicitud.CodigoHash = null;
+                await _context.SaveChangesAsync();
+                return BadRequest(new { mensaje = "Código incorrecto demasiadas veces. Vuelve a pedir el restablecimiento." });
+            }
+            await _context.SaveChangesAsync();
+            return BadRequest(new { mensaje = "El código no es correcto. Pídeselo al administrador que aprobó la solicitud." });
+        }
         if (ErrorContrasena(dto.ContrasenaNueva) is { } errorRestablecer)
             return BadRequest(new { mensaje = errorRestablecer });
 
         usuario.Contrasena = BCrypt.Net.BCrypt.HashPassword(dto.ContrasenaNueva);
+        solicitud.CodigoHash = null;
         solicitud.Estado = "Completada";
         solicitud.FechaResolucion = DateTime.UtcNow;
         await _context.SaveChangesAsync();
@@ -263,9 +296,10 @@ public class UsuariosController : ControllerBase
     [AdminOnly]
     public async Task<IActionResult> GetSolicitudes()
     {
+        var limite = DateTime.UtcNow - VigenciaCodigo;
         var solicitudes = await _context.SolicitudesContrasena
             .Include(s => s.Usuario)
-            .Where(s => s.Estado == "Pendiente" || s.Estado == "Aprobada")
+            .Where(s => s.Estado == "Pendiente" || (s.Estado == "Aprobada" && s.FechaResolucion > limite))
             .OrderByDescending(s => s.FechaSolicitud)
             .Select(s => new SolicitudContrasenaDto
             {
@@ -291,16 +325,20 @@ public class UsuariosController : ControllerBase
         if (solicitud.Estado != "Pendiente")
             return BadRequest(new { mensaje = "Esta solicitud ya fue resuelta" });
 
+        // Código de 6 cifras que el administrador le da al usuario en persona (o por teléfono). Solo se guarda su hash.
+        var codigo = System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         solicitud.Estado = "Aprobada";
         solicitud.FechaResolucion = DateTime.UtcNow;
         solicitud.IdUsuarioResolucion = this.IdUsuarioActual();
+        solicitud.CodigoHash = BCrypt.Net.BCrypt.HashPassword(codigo);
+        solicitud.IntentosCodigo = 0;
         await _context.SaveChangesAsync();
 
         await _auditoria.RegistrarAsync("solicitudes_contrasena", solicitud.Id.ToString(), "MODIFICAR",
             new { Estado = "Pendiente" }, new { Estado = "Aprobada", solicitud.Usuario.Nombre },
             this.IdUsuarioActual());
 
-        return NoContent();
+        return Ok(new { codigo, usuario = solicitud.Usuario.Nombre, minutos = (int)VigenciaCodigo.TotalMinutes });
     }
 
     // PUT api/usuarios/solicitudes-restablecimiento/5/rechazar
@@ -319,6 +357,7 @@ public class UsuariosController : ControllerBase
 
         var estadoAnterior = solicitud.Estado;
         solicitud.Estado = "Rechazada";
+        solicitud.CodigoHash = null;
         solicitud.FechaResolucion = DateTime.UtcNow;
         solicitud.IdUsuarioResolucion = this.IdUsuarioActual();
         await _context.SaveChangesAsync();

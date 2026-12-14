@@ -14,6 +14,7 @@ Está hecho con una **API en .NET 8** (EF Core, SQL Server) y una **web en React
 - [Tecnologías](#tecnologías)
 - [Estructura del repositorio](#estructura-del-repositorio)
 - [Puesta en marcha](#puesta-en-marcha)
+- [En producción](#en-producción)
 - [Configuración](#configuración)
 - [Seguridad y permisos](#seguridad-y-permisos)
 - [Reglas de negocio importantes](#reglas-de-negocio-importantes)
@@ -122,6 +123,26 @@ La API (`0.0.0.0:5145`) y la web (Vite con `host: true`) escuchan en toda la red
 - La API acepta peticiones de cualquier equipo de la red local (`Cors:PermitirRedLocal`) y de los orígenes de `Cors:OrigenesPermitidos`. Para entrar con un nombre de equipo o dominio, agrégalo a esa lista.
 - Si la API está en otro equipo o puerto, crea `granjamar-frontend/.env` a partir de `.env.example` con `VITE_API_URL`.
 
+## En producción
+
+En producción la API sirve también la página ya compilada: un solo programa y un solo puerto (`http://<servidor>:5145`).
+
+```bash
+cd granjamar-frontend
+npm install
+npm run build                     # deja la página en granjamar-frontend/dist
+cd ../Empresa.Intranet.API
+dotnet publish -c Release -o C:\Granjamar\API
+```
+
+- Copia `granjamar-frontend/dist` a `C:\Granjamar\API\wwwroot` (o indica la carpeta en `Web:Carpeta`), y tu `appsettings.json` a `C:\Granjamar\API`.
+- Aplica las migraciones pendientes (`dotnet ef database update`, ver arriba) antes de arrancar la versión nueva.
+- La API puede correr como servicio de Windows y arrancar sola con el equipo:
+  `sc create Granjamar binPath= "C:\Granjamar\API\Empresa.Intranet.API.exe --urls http://0.0.0.0:5145" start= auto`
+  La cuenta del servicio necesita acceso a la base de datos.
+- Los avisos y errores quedan en `Registros/api-AAAA-MM-DD.log` junto a la API (60 días; `Registros:Carpeta`, `Registros:Nivel`, `Registros:Dias`).
+- La API no arranca sin una `Jwt:Key` propia de 32 caracteres o más.
+
 ## Configuración
 
 | Dato | Dónde | Notas |
@@ -130,7 +151,9 @@ La API (`0.0.0.0:5145`) y la web (Vite con `host: true`) escuchan en toda la red
 | Clave de firma del token | `appsettings.json` → `Jwt:Key` | Secreta; el token dura `Jwt:ExpirationHours` horas |
 | Orígenes permitidos (CORS) | `appsettings.json` → `Cors:OrigenesPermitidos` y `Cors:PermitirRedLocal` | Por defecto, `localhost:5173` y cualquier equipo de la red local |
 | Primer administrador | `appsettings.json` → `Semilla:Admin` | Solo se usa si no hay ningún usuario |
-| Dirección de la API en la web | `granjamar-frontend/.env` → `VITE_API_URL` | Opcional; por defecto, el mismo equipo en el puerto 5145 |
+| Dirección de la API en la web | `granjamar-frontend/.env` → `VITE_API_URL` | Opcional; por defecto, la misma dirección de la página (`/api`), o el puerto 5145 si se abrió con `npm run dev` |
+| Página web compilada | `appsettings.json` → `Web:Carpeta` | Opcional; si no, `wwwroot` o `../granjamar-frontend/dist` |
+| Registros (logs) | `appsettings.json` → `Registros` | Carpeta, nivel mínimo y días que se guardan |
 | Archivos de documentos | Carpeta `Empresa.Intranet.API/Archivos/` (configurable en `Almacenamiento:RutaDocumentos`) | Fuera de `wwwroot`, no se sirven como estáticos y no se versionan |
 
 ## Seguridad y permisos

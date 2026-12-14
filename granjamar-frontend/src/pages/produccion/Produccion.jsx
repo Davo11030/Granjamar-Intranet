@@ -43,7 +43,7 @@ const FILA = () => ({
   idUbicacion: '', idExistencia: null, idDireccion: null, lote: '', esConsignacion: false,
   inicial: 0, // lo que cerró el día anterior en este producto y origen (solo en el primer renglón de ese origen)
   entrada: '', salida: '',
-  guardadaEntrada: 0, // lo que ese renglón ya había sacado de Conpaq (sigue disponible para él)
+  guardadaEntrada: 0, // lo que ese renglón ya había sacado de su origen (sigue disponible para él)
   bloqueada: false, numeroPedido: null, // la entrada de consignación ya está en un pedido
 })
 
@@ -63,7 +63,6 @@ export default function Produccion() {
   const [ubicacionesTodas, setUbicacionesTodas] = useState([])
   const [empresas, setEmpresas] = useState([])
   const [desbloqueado, setDesbloqueado] = useState({})
-  const [consignacionPedida, setConsignacionPedida] = useState(new Map()) // kilos ya pedidos a consignación en otros días
   const [filas, setFilas] = useState([])
   const [original, setOriginal] = useState('') // cómo quedó la tabla al cargarla o guardarla: el botón Guardar solo sale si cambia
   const [cargando, setCargando] = useState(true)
@@ -80,12 +79,11 @@ export default function Produccion() {
     return getInventarioProduccion(fecha)
       .then((r) => {
         setDesbloqueado(r.data.desbloqueado || {})
-        setConsignacionPedida(new Map((r.data.consignacionPedida || []).map((x) => [claveUbicacion(x.idExistencia, x.idDireccion), num(x.value)])))
         const cargadas = (r.data.filas || []).map((x) => ({
             ...FILA(), id: x.id, codigo: x.codigo, articulo: x.articulo || '', idExistencia: x.idExistencia, idDireccion: x.idDireccion,
             lote: x.lote || '', esConsignacion: !!x.esConsignacion,
             inicial: num(x.inicial), entrada: num(x.entrada) > 0 ? String(x.entrada) : '', salida: num(x.salida) > 0 ? String(x.salida) : '',
-            guardadaEntrada: x.esConsignacion ? 0 : num(x.entrada), bloqueada: !!x.bloqueada, numeroPedido: x.numeroPedido,
+            guardadaEntrada: num(x.entrada), bloqueada: !!x.bloqueada, numeroPedido: x.numeroPedido,
           }))
         setFilas(cargadas)
         setOriginal(firma(cargadas))
@@ -104,15 +102,13 @@ export default function Produccion() {
   const esConsignacionEmpresa = (idEmpresa) =>
     empresas.find((e) => String(e.id) === String(idEmpresa))?.tipo?.toLowerCase() === 'consignacion'
 
-  // Lo que los renglones guardados ya sacaron de cada lote de Conpaq: sigue "disponible" para ellos.
+  // Lo que los renglones guardados ya sacaron de cada lote (de Conpaq o de consignación): sigue "disponible" para ellos.
   const devueltoPor = new Map()
   for (const f of filas)
     if (f.guardadaEntrada > 0 && f.idExistencia)
       devueltoPor.set(claveUbicacion(f.idExistencia, f.idDireccion), (devueltoPor.get(claveUbicacion(f.idExistencia, f.idDireccion)) || 0) + f.guardadaEntrada)
-  // Consignación: su existencia no baja al pedirla, así que se le resta lo ya pedido en otros días.
-  const disponibleDe = (u) => esConsignacionEmpresa(u.idEmpresa)
-    ? Math.max(0, num(u.cantidadKilos) - (consignacionPedida.get(claveUbicacion(u.idExistencia, u.idDireccion)) || 0))
-    : num(u.cantidadKilos) + (devueltoPor.get(claveUbicacion(u.idExistencia, u.idDireccion)) || 0)
+  // Consignación también baja al entrar a producción, así que se calcula igual que Conpaq.
+  const disponibleDe = (u) => num(u.cantidadKilos) + (devueltoPor.get(claveUbicacion(u.idExistencia, u.idDireccion)) || 0)
   const opcionesPara = (codigo) =>
     ubicaciones.filter((u) => u.codigoProducto === codigo && (num(u.cantidadKilos) > 0 || devueltoPor.has(claveUbicacion(u.idExistencia, u.idDireccion))))
 

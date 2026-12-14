@@ -1,10 +1,13 @@
 import axios from 'axios'
 
-// Dirección de la API: VITE_API_URL si se definió (ver .env.example); si no, el mismo equipo desde
-// el que se abrió la página, en el puerto 5145. Así funciona igual en el servidor (localhost) y
-// desde otras PCs de la red (http://<ip-del-servidor>:5173 → http://<ip-del-servidor>:5145/api).
+// Dirección de la API: VITE_API_URL si se definió (ver .env.example). Si no:
+// - En producción la misma API sirve la página, así que es la misma dirección: http://<servidor>:5145 → /api.
+// - Con el servidor de pruebas de Vite (puerto 5173) la API está en el mismo equipo, en el puerto 5145.
 export const API_URL =
-  import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:5145/api`
+  import.meta.env.VITE_API_URL ||
+  (window.location.port === '5173'
+    ? `${window.location.protocol}//${window.location.hostname}:5145/api`
+    : `${window.location.origin}/api`)
 
 const api = axios.create({
   baseURL: API_URL,

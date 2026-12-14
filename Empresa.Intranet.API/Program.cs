@@ -6,6 +6,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+// Como servicio de Windows, la API arranca sola con el equipo (y toma su carpeta como base, no C:\Windows\System32).
+builder.Host.UseWindowsService();
+// Avisos y errores también en archivo (Registros/api-AAAA-MM-DD.log), no solo en la ventana.
+builder.Logging.AddProvider(new Empresa.Intranet.API.Servicios.RegistroArchivoProvider(builder.Configuration, builder.Environment.ContentRootPath));
 
 // DbContext
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -22,8 +26,10 @@ builder.Services.AddScoped<Empresa.Intranet.API.Servicios.PedidosConsignacionSer
 builder.Services.AddScoped<Empresa.Intranet.API.Servicios.ConfiguracionDocumentosService>();
 builder.Services.AddScoped<Empresa.Intranet.API.Servicios.ProduccionService>();
 builder.Services.AddScoped<Empresa.Intranet.API.Servicios.CorreoService>();
-// JWT
-var jwtKey = builder.Configuration["Jwt:Key"]!;
+// JWT: sin una clave propia de 32 caracteres o más, la API no arranca (con la de ejemplo cualquiera podría fabricar tokens).
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32 || jwtKey.StartsWith("CAMBIA-", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("Configura en appsettings.json una Jwt:Key propia de 32 caracteres o más (no la de ejemplo).");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -107,7 +113,31 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+// La página web ya compilada (npm run build): la sirve la misma API, así basta un solo programa y un solo puerto.
+// Se busca en Web:Carpeta, en wwwroot o en ../granjamar-frontend/dist; si no hay, la API funciona sola como antes.
+var carpetaWeb = new[]
+    {
+        builder.Configuration["Web:Carpeta"],
+        Path.Combine(app.Environment.ContentRootPath, "wwwroot"),
+        Path.Combine(app.Environment.ContentRootPath, "..", "granjamar-frontend", "dist")
+    }
+    .Where(c => !string.IsNullOrWhiteSpace(c))
+    .Select(c => Path.GetFullPath(Path.IsPathRooted(c!) ? c! : Path.Combine(app.Environment.ContentRootPath, c!)))
+    .FirstOrDefault(c => File.Exists(Path.Combine(c, "index.html")));
+Microsoft.Extensions.FileProviders.PhysicalFileProvider? archivosWeb = null;
+if (carpetaWeb != null)
+{
+    archivosWeb = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(carpetaWeb);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = archivosWeb });
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = archivosWeb });
+    app.Logger.LogInformation("Sirviendo la página web desde {Carpeta}", carpetaWeb);
+}
+// El enrutamiento va después de los archivos de la página: si no, la ruta de respaldo (index.html) les ganaría.
+app.UseRouting();
+
+// HTTPS solo si se configuró un puerto seguro; en la red de la oficina la API va por HTTP.
+if (!string.IsNullOrWhiteSpace(builder.Configuration["HTTPS_PORTS"]) || !string.IsNullOrWhiteSpace(builder.Configuration["https_port"]))
+    app.UseHttpsRedirection();
 app.UseCors("ReactPolicy");
 // Dos peticiones que modifican el mismo stock a la vez: la segunda recibe 409 con un mensaje claro
 // (antes las dos pasaban y el stock quedaba descontado una sola vez — se vendía dos veces lo mismo).
@@ -163,6 +193,10 @@ app.Use(async (contexto, siguiente) =>
 });
 app.UseAuthorization();
 app.MapControllers();
+// Cualquier dirección de la página (/salidas/ventas, /login…) que no sea de la API ni un archivo abre index.html y el
+// enrutador de la web muestra la pantalla que toca.
+if (archivosWeb != null)
+    app.MapFallbackToFile("{**ruta:regex(^(?!api/).*$)}", "index.html", new StaticFileOptions { FileProvider = archivosWeb });
 
 app.Run();
 

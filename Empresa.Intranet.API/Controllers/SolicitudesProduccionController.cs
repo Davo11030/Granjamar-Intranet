@@ -97,6 +97,12 @@ public class SolicitudesProduccionController : ControllerBase
         if (s.IdLinea != null)
             return BadRequest(new { mensaje = "Esta solicitud viene de la tabla de Producción: quita o ajusta esa entrada desde Producción" });
         s.Activo = false;
+        // Lo pedido salió del inventario de la empresa en consignación (migración ConsignacionEnProduccion): regresa.
+        if (s.IdExistencia != null && s.IdDireccion != null)
+        {
+            var ub = await _context.UbicacionesProducto.FirstOrDefaultAsync(u => u.IdExistencia == s.IdExistencia && u.IdDireccion == s.IdDireccion);
+            if (ub != null) ub.CantidadKilos += s.Kilos;
+        }
         await _context.SaveChangesAsync();
         await _auditoria.RegistrarAsync("solicitudes_produccion", id.ToString(), "ELIMINAR",
             new { s.CodigoProducto, s.Kilos }, null, this.IdUsuarioActual());

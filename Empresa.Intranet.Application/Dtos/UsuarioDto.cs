@@ -54,6 +54,8 @@ public class EstadoSolicitudDto
 public class RestablecerConAprobacionDto
 {
     public string Nombre { get; set; } = null!;
+    // El código que el administrador le dio al aprobar la solicitud.
+    public string? Codigo { get; set; }
     public string ContrasenaNueva { get; set; } = null!;
 }
 

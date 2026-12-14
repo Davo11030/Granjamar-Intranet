@@ -6,11 +6,12 @@ import { solicitarRestablecimiento, getEstadoSolicitud, restablecerConAprobacion
 // Pasos: 'usuario' -> pide el nombre y consulta su estado
 //        'ninguna'  -> no hay solicitud activa, ofrece enviarla
 //        'pendiente'-> ya se envió, espera aprobación del administrador
-//        'aprobada' -> el administrador ya aprobó, puede poner su nueva contraseña
+//        'aprobada' -> el administrador ya aprobó y le dio un código: con él pone su nueva contraseña
 export default function ModalRecuperarContrasena({ abierto, onCerrar }) {
   const toast = useToast()
   const [paso, setPaso] = useState('usuario')
   const [nombre, setNombre] = useState('')
+  const [codigo, setCodigo] = useState('')
   const [nueva, setNueva] = useState('')
   const [confirmar, setConfirmar] = useState('')
   const [error, setError] = useState('')
@@ -20,6 +21,7 @@ export default function ModalRecuperarContrasena({ abierto, onCerrar }) {
     if (!abierto) return
     setPaso('usuario')
     setNombre('')
+    setCodigo('')
     setNueva('')
     setConfirmar('')
     setError('')
@@ -58,11 +60,12 @@ export default function ModalRecuperarContrasena({ abierto, onCerrar }) {
 
   const restablecer = async () => {
     setError('')
+    if (!/^\d{6}$/.test(codigo.trim())) return setError('Escribe el código de 6 números que te dio el administrador')
     if (nueva.length < 8) return setError('La nueva contraseña debe tener al menos 8 caracteres')
     if (nueva !== confirmar) return setError('Las contraseñas no coinciden')
     setCargando(true)
     try {
-      await restablecerConAprobacion({ nombre: nombre.trim(), contrasenaNueva: nueva })
+      await restablecerConAprobacion({ nombre: nombre.trim(), codigo: codigo.trim(), contrasenaNueva: nueva })
       toast.exito('Contraseña actualizada. Ya puedes iniciar sesión.')
       onCerrar()
     } catch (e) {
@@ -136,16 +139,27 @@ export default function ModalRecuperarContrasena({ abierto, onCerrar }) {
       {paso === 'aprobada' && (
         <>
           <p className="text-sm text-gray-500 mb-4">
-            Tu solicitud fue aprobada. Escribe tu nueva contraseña para <strong>{nombre}</strong>.
+            Tu solicitud fue aprobada. Escribe el código que te dio el administrador y tu nueva contraseña para{' '}
+            <strong>{nombre}</strong>.
           </p>
           <div className="space-y-3">
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              className="gm-input"
+              placeholder="Código de 6 números"
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))}
+              autoFocus
+            />
             <input
               type="password"
               className="gm-input"
               placeholder="Nueva contraseña"
               value={nueva}
               onChange={(e) => setNueva(e.target.value)}
-              autoFocus
             />
             <input
               type="password"

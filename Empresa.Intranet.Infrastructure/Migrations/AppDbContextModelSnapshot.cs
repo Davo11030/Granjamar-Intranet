@@ -1540,6 +1540,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("CodigoHash")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Estado")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1555,6 +1558,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
 
                     b.Property<long?>("IdUsuarioResolucion")
                         .HasColumnType("bigint");
+
+                    b.Property<int>("IntentosCodigo")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 

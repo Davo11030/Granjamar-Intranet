@@ -15,8 +15,9 @@ namespace Empresa.Intranet.API.Controllers;
 //   Entradas   (producto que ingresa a producción, bloqueado: sale de Conpaq o se pide a consignación)
 //   Salida     (kilos que se DESBLOQUEAN para usarlos en el reporte del día)
 //   Existencia (Inicial + Entradas − Salida; es el Inicial del día siguiente. Con 0 el producto ya no aparece.)
-// Lo que entra de CONSIGNACIÓN no descuenta su inventario todavía: queda como solicitud (SolicitudProduccion) para
-// agruparla en pedidos; la aprobación del pedido es contable y no frena el trabajo.
+// Lo que entra de CONSIGNACIÓN también descuenta su inventario (ya está en producción, no se puede embarcar ni vender
+// otra vez) y además queda como solicitud (SolicitudProduccion) para agruparla en pedidos; la aprobación del pedido es
+// contable y no frena el trabajo.
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
@@ -120,10 +121,7 @@ public class ProduccionInventarioController : ControllerBase
         {
             Fecha = dia.ToString("yyyy-MM-dd"),
             Desbloqueado = desbloqueado,
-            Filas = arrastre.Concat(filas),
-            // Lo ya pedido a consignación fuera de este día: la pantalla lo resta de lo que hay en cada origen.
-            ConsignacionPedida = (await ConsignacionPedidaAsync(ids))
-                .Select(x => new { IdExistencia = x.Key.Item1, IdDireccion = x.Key.Item2, x.Value })
+            Filas = arrastre.Concat(filas)
         });
     }
 
@@ -177,14 +175,6 @@ public class ProduccionInventarioController : ControllerBase
         return resultado;
     }
 
-    // Kilos de consignación ya pedidos (solicitudes vivas) por lote y origen, sin contar los renglones indicados.
-    private async Task<Dictionary<(uint, uint), decimal>> ConsignacionPedidaAsync(ICollection<uint> sinLineas) =>
-        (await _context.SolicitudesProduccion.AsNoTracking()
-            .Where(s => s.Activo && s.IdExistencia != null && s.IdDireccion != null && (s.IdLinea == null || !sinLineas.Contains(s.IdLinea.Value)))
-            .GroupBy(s => new { s.IdExistencia, s.IdDireccion })
-            .Select(g => new { g.Key.IdExistencia, g.Key.IdDireccion, Kilos = g.Sum(s => s.Kilos) }).ToListAsync())
-        .ToDictionary(x => (x.IdExistencia!.Value, x.IdDireccion!.Value), x => x.Kilos);
-
     private async Task<string?> AplicarAsync(DateTime dia, GuardarInventarioDto dto, uint usuario)
     {
         var nuevas = dto.Lineas.Where(l => l.Entrada > 0 || l.Salida > 0).ToList();
@@ -222,7 +212,6 @@ public class ProduccionInventarioController : ControllerBase
         var origenes = new Dictionary<uint, ProduccionService.Origen>();
         var ubicaciones = new Dictionary<(uint, uint), UbicacionProducto>();
         var pedido = new Dictionary<(uint, uint), decimal>();
-        var pedidoConsignacion = new Dictionary<(uint, uint), decimal>();
         foreach (var l in nuevas.Where(x => !(x.Id.HasValue && idsEnSitio.Contains(x.Id.Value))))
         {
             if (string.IsNullOrWhiteSpace(l.Codigo) || !await _context.Productos.AnyAsync(p => p.Codigo == l.Codigo))
@@ -239,49 +228,43 @@ public class ProduccionInventarioController : ControllerBase
             var ub = await _context.UbicacionesProducto.FirstOrDefaultAsync(u => u.IdExistencia == l.IdExistencia.Value && u.IdDireccion == l.IdDireccion.Value);
             if (ub == null) return $"No hay stock de {l.Codigo} en el origen seleccionado";
             ubicaciones[(l.IdExistencia.Value, l.IdDireccion.Value)] = ub;
-            if (origen.EsPropia)
-                pedido[(l.IdExistencia.Value, l.IdDireccion.Value)] = pedido.GetValueOrDefault((l.IdExistencia.Value, l.IdDireccion.Value)) + l.Entrada;
-            else
-                pedidoConsignacion[(l.IdExistencia.Value, l.IdDireccion.Value)] = pedidoConsignacion.GetValueOrDefault((l.IdExistencia.Value, l.IdDireccion.Value)) + l.Entrada;
+            pedido[(l.IdExistencia.Value, l.IdDireccion.Value)] = pedido.GetValueOrDefault((l.IdExistencia.Value, l.IdDireccion.Value)) + l.Entrada;
         }
-        // Consignación: su existencia no baja al pedirla (la empresa la entrega después), así que lo disponible es lo que
-        // hay menos lo que ya se pidió en otros días (o en este mismo, en renglones que se quedan en su pedido).
+        // Las entradas de consignación que se quedan en su pedido solo piden (o devuelven) la diferencia de kilos.
         foreach (var e in enSitio)
         {
             var k = (e.Linea.IdExistencia!.Value, e.Linea.IdDireccion!.Value);
-            pedidoConsignacion[k] = pedidoConsignacion.GetValueOrDefault(k) + (e.Cerrado ? e.Sol.Kilos : e.Cliente.Entrada);
-        }
-        if (pedidoConsignacion.Count > 0)
-        {
-            var yaPedido = await ConsignacionPedidaAsync(idsViejas);
-            foreach (var (k, kilos) in pedidoConsignacion)
+            var delta = e.Cliente.Entrada - e.Linea.Entrada;
+            if (Math.Abs(delta) <= Eps) continue;
+            if (!ubicaciones.ContainsKey(k))
             {
-                var hay = (await _context.UbicacionesProducto.AsNoTracking()
-                    .FirstOrDefaultAsync(u => u.IdExistencia == k.Item1 && u.IdDireccion == k.Item2))?.CantidadKilos ?? 0m;
-                var otros = yaPedido.GetValueOrDefault(k);
-                var disponible = Math.Max(0m, hay - otros);
-                if (kilos > disponible + Eps)
-                {
-                    var codigo = (await _context.Existencias.AsNoTracking().FirstOrDefaultAsync(x => x.Id == k.Item1))?.CodigoProducto;
-                    return $"De {codigo} solo hay {disponible:0.###} kg disponibles en consignación"
-                        + (otros > Eps ? $" (hay {hay:0.###} kg y ya se pidieron {otros:0.###} kg en otros días)" : "");
-                }
+                var ubEnSitio = await _context.UbicacionesProducto.FirstOrDefaultAsync(u => u.IdExistencia == k.Item1 && u.IdDireccion == k.Item2);
+                if (ubEnSitio == null) return $"No hay stock de {e.Linea.CodigoProducto} en el origen seleccionado";
+                ubicaciones[k] = ubEnSitio;
             }
+            pedido[k] = pedido.GetValueOrDefault(k) + delta;
         }
-        // Stock de Conpaq para lo que entra (contando lo que este mismo día devuelve al borrarse lo anterior).
+        // Stock del origen (Conpaq o consignación) para lo que entra, contando lo que este mismo día devuelve al borrarse lo anterior.
         var devuelto = new Dictionary<(uint, uint), decimal>();
-        foreach (var v in viejas.Where(v => !idsEnSitio.Contains(v.Id) && !v.EsConsignacion && v.Entrada > 0 && v.IdExistencia.HasValue && v.IdDireccion.HasValue))
+        foreach (var v in viejas.Where(v => !idsEnSitio.Contains(v.Id) && v.Entrada > 0 && v.IdExistencia.HasValue && v.IdDireccion.HasValue))
             devuelto[(v.IdExistencia!.Value, v.IdDireccion!.Value)] = devuelto.GetValueOrDefault((v.IdExistencia.Value, v.IdDireccion.Value)) + v.Entrada;
         foreach (var (k, kilos) in pedido)
         {
             var disponible = ubicaciones[k].CantidadKilos + devuelto.GetValueOrDefault(k);
-            if (disponible + Eps < kilos) return $"Stock insuficiente en el origen seleccionado. Disponible: {disponible:0.###} kg";
+            if (disponible + Eps < kilos)
+            {
+                var codigo = (await _context.Existencias.AsNoTracking().FirstOrDefaultAsync(x => x.Id == k.Item1))?.CodigoProducto;
+                var esConsignacion = (await _prod.OrigenDeDireccionAsync(k.Item2))?.EsConsignacion == true;
+                return esConsignacion
+                    ? $"De {codigo} solo hay {Math.Max(0m, disponible):0.###} kg disponibles en consignación"
+                    : $"Stock insuficiente en el origen seleccionado. Disponible: {Math.Max(0m, disponible):0.###} kg";
+            }
         }
 
         // ── Se aplica: primero se deshace lo anterior que no está bloqueado.
         foreach (var v in viejas.Where(v => !idsEnSitio.Contains(v.Id)))
         {
-            if (!v.EsConsignacion && v.Entrada > 0 && v.IdExistencia.HasValue && v.IdDireccion.HasValue)
+            if (v.Entrada > 0 && v.IdExistencia.HasValue && v.IdDireccion.HasValue)
             {
                 var ub = await _context.UbicacionesProducto.FirstOrDefaultAsync(u => u.IdExistencia == v.IdExistencia && u.IdDireccion == v.IdDireccion);
                 if (ub != null) ub.CantidadKilos += v.Entrada;
@@ -308,6 +291,13 @@ public class ProduccionInventarioController : ControllerBase
             e.Linea.Salida = e.Cliente.Salida;
             if (Math.Abs(e.Linea.Entrada - e.Cliente.Entrada) > Eps)
             {
+                var delta = e.Cliente.Entrada - e.Linea.Entrada;
+                ubicaciones[(e.Linea.IdExistencia!.Value, e.Linea.IdDireccion!.Value)].CantidadKilos -= delta;
+                if (e.Linea.IdDetalleMovimiento.HasValue)
+                {
+                    var det = await _context.DetallesMovimiento.FindAsync(e.Linea.IdDetalleMovimiento.Value);
+                    if (det != null) det.Kilos = e.Cliente.Entrada;
+                }
                 e.Linea.Entrada = e.Cliente.Entrada;
                 if (!e.Cerrado)
                 {
@@ -348,29 +338,27 @@ public class ProduccionInventarioController : ControllerBase
 
                 if (origen.EsConsignacion)
                 {
-                    // La empresa todavía no lo entrega: se pide (solicitud); el producto ya está en producción.
+                    // Se pide a la empresa (solicitud para su pedido); el producto ya está en producción y sale de su inventario.
                     _context.SolicitudesProduccion.Add(new SolicitudProduccion
                     {
                         IdEmpresa = origen.IdEmpresa, CodigoProducto = l.Codigo, Kilos = l.Entrada, IdExistencia = l.IdExistencia,
                         IdDireccion = l.IdDireccion, Fecha = dia, IdUsuario = usuario, Linea = linea
                     });
                 }
-                else
+                // El inventario del origen (Conpaq o consignación) baja y queda su movimiento.
+                if (idTipoProd == 0)
+                    return "No existe tipo de movimiento 'Produccion'. Créalo en /api/CatalogosVenta/tipos-movimiento";
+                historial ??= _context.HistorialesMovimiento.Add(new HistorialMovimiento { FechaRegistro = dia, IdUsuario = usuario }).Entity;
+                var ub = ubicaciones[(l.IdExistencia!.Value, l.IdDireccion!.Value)];
+                ub.CantidadKilos -= l.Entrada;
+                var detalle = new DetalleMovimiento
                 {
-                    if (idTipoProd == 0)
-                        return "No existe tipo de movimiento 'Produccion'. Créalo en /api/CatalogosVenta/tipos-movimiento";
-                    historial ??= _context.HistorialesMovimiento.Add(new HistorialMovimiento { FechaRegistro = dia, IdUsuario = usuario }).Entity;
-                    var ub = ubicaciones[(l.IdExistencia!.Value, l.IdDireccion!.Value)];
-                    ub.CantidadKilos -= l.Entrada;
-                    var detalle = new DetalleMovimiento
-                    {
-                        HistorialMovimiento = historial, IdExistencia = l.IdExistencia, Kilos = l.Entrada,
-                        IdTipoMovimiento = idTipoProd, IdDireccion = l.IdDireccion
-                    };
-                    _context.DetallesMovimiento.Add(detalle);
-                    await _context.SaveChangesAsync();
-                    linea.IdDetalleMovimiento = detalle.Id;
-                }
+                    HistorialMovimiento = historial, IdExistencia = l.IdExistencia, Kilos = l.Entrada,
+                    IdTipoMovimiento = idTipoProd, IdDireccion = l.IdDireccion
+                };
+                _context.DetallesMovimiento.Add(detalle);
+                await _context.SaveChangesAsync();
+                linea.IdDetalleMovimiento = detalle.Id;
             }
             else
                 _context.ProduccionInventario.Add(linea);

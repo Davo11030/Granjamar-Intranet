@@ -84,6 +84,7 @@ export default function Usuarios() {
   const [modalEditar, setModalEditar] = useState(false)
   const [modalPermisos, setModalPermisos] = useState(false)
   const [modalPermiso, setModalPermiso] = useState(false)
+  const [codigoAprobado, setCodigoAprobado] = useState(null) // { usuario, codigo, minutos } al aprobar un restablecimiento
   const [sel, setSel] = useState(null)
   const [permisosUsuario, setPermisosUsuario] = useState([])
   const [guardando, setGuardando] = useState(false)
@@ -116,7 +117,7 @@ export default function Usuarios() {
 
   const resolverSolicitud = async (id, accion) => {
     try {
-      if (accion === 'aprobar') await aprobarSolicitud(id)
+      if (accion === 'aprobar') setCodigoAprobado((await aprobarSolicitud(id)).data)
       else await rechazarSolicitud(id)
       toast.exito(
         accion === 'aprobar' ? 'Solicitud aprobada' : accion === 'cancelar' ? 'Restablecimiento cancelado' : 'Solicitud rechazada',
@@ -273,7 +274,7 @@ export default function Usuarios() {
                   ) : (
                     <div className="flex items-center gap-3">
                       <span className="text-xs text-teal">
-                        Aprobada — esperando que el usuario ponga su nueva contraseña
+                        Aprobada — esperando que el usuario ponga su código y su nueva contraseña
                       </span>
                       <button className="gm-pill" onClick={() => resolverSolicitud(s.id, 'cancelar')}>
                         Cancelar
@@ -341,6 +342,19 @@ export default function Usuarios() {
           </div>
         )}
       </div>
+
+      <Modal abierto={!!codigoAprobado} onCerrar={() => setCodigoAprobado(null)} titulo="Código para restablecer" ancho="max-w-md">
+        <p className="text-sm text-gray-600">
+          Dale este código a <strong>{codigoAprobado?.usuario}</strong> en persona o por teléfono. Lo escribe junto con su
+          nueva contraseña en "Olvide contraseña". Vale {codigoAprobado?.minutos} minutos y solo se muestra esta vez.
+        </p>
+        <p className="my-5 text-center font-mono text-4xl font-bold tracking-[0.3em] text-teal">{codigoAprobado?.codigo}</p>
+        <div className="flex justify-end">
+          <button className="gm-btn-guardar" onClick={() => setCodigoAprobado(null)}>
+            Listo
+          </button>
+        </div>
+      </Modal>
 
       <Modal abierto={modalUsuario} onCerrar={() => setModalUsuario(false)} titulo="Nuevo usuario" ancho="max-w-md">
         <div className="space-y-4">

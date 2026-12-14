@@ -37,3 +37,6 @@ dist-ssr/
 .idea/
 .DS_Store
 Thumbs.db
+
+# ── Registros (logs) de la API: se quedan en el servidor
+Empresa.Intranet.API/Registros/

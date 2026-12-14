@@ -374,6 +374,8 @@ public class ResguardoController : ControllerBase
             IdEmpresa = idEmpresa,
             IdHistorialMovimiento = historial.Id,
             UrlFactura = mov.Factura,
+            // Como todas las entradas: el producto ya está en la bodega.
+            Estado = "Completado"
         };
         _context.Compras.Add(compra);
         await _context.SaveChangesAsync();
