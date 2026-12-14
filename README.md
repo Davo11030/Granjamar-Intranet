@@ -142,6 +142,7 @@ dotnet publish -c Release -o C:\Granjamar\API
   La cuenta del servicio necesita acceso a la base de datos.
 - Los avisos y errores quedan en `Registros/api-AAAA-MM-DD.log` junto a la API (60 días; `Registros:Carpeta`, `Registros:Nivel`, `Registros:Dias`).
 - La API no arranca sin una `Jwt:Key` propia de 32 caracteres o más.
+- Respaldos automáticos de la base, los archivos y la configuración: ver [`respaldos/LEEME.md`](respaldos/LEEME.md).
 
 ## Configuración
 
