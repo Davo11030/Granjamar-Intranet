@@ -12,6 +12,7 @@ import Cargando from './components/Cargando'
 // en las pantallas que los usan.
 const Inventario = lazy(() => import('./pages/inventario/Inventario'))
 const Conpaq = lazy(() => import('./pages/inventario/Conpaq'))
+const IngresoRendimientos = lazy(() => import('./pages/inventario/IngresoRendimientos'))
 const Proveedores = lazy(() => import('./pages/inventario/Proveedores'))
 const Pedimentos = lazy(() => import('./pages/pedimentos/pedimentos'))
 const Produccion = lazy(() => import('./pages/produccion/Produccion'))
@@ -64,6 +65,7 @@ export default function App() {
           <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/inventario" element={<ProtectedRoute permiso={['inventario','ver']}><Inventario /></ProtectedRoute>} />
           <Route path="/inventario/conpaq" element={<ProtectedRoute permiso={['inventario','ver']}><Conpaq key="conpaq" /></ProtectedRoute>} />
+          <Route path="/rendimientos" element={<ProtectedRoute permiso={[['produccion','ver'],['inventario','ver']]}><IngresoRendimientos /></ProtectedRoute>} />
           <Route path="/inventario/rendimientos" element={<ProtectedRoute permiso={['inventario','ver']}><Conpaq key="rendimientos" rendimientos /></ProtectedRoute>} />
           <Route path="/inventario/rendimientos/:IdEmpresa/:id" element={<ProtectedRoute permiso={['inventario','ver']}><ConsignacionHistorial key="rendimientos" rendimientos /></ProtectedRoute>} />
           <Route path="/inventario/proveedores" element={<ProtectedRoute permiso={['inventario','ver']}><Proveedores /></ProtectedRoute>} />

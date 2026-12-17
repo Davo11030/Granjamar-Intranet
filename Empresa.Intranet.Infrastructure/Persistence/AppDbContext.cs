@@ -543,6 +543,7 @@ modelBuilder.Entity<UsuarioPermiso>()
         var utcOpcional = new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTime?, DateTime?>(
             v => v, v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : v);
         modelBuilder.Entity<HistorialMovimiento>().Property(x => x.FechaRegistro).HasConversion(utc);
+        modelBuilder.Entity<HistorialMovimiento>().Property(x => x.Observaciones).HasMaxLength(500);
         modelBuilder.Entity<Auditoria>().Property(x => x.Fecha).HasConversion(utc);
         modelBuilder.Entity<Documento>().Property(x => x.Fecha).HasConversion(utc);
         modelBuilder.Entity<Documento>().Property(x => x.FechaArchivo).HasConversion(utcOpcional);

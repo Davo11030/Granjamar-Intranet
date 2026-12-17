@@ -13,7 +13,7 @@ public static class SemillaDatos
     {
         "Compra", "Venta", "Embarque", "Produccion", "Traspaso de producción",
         "Salida a resguardo", "Traspaso a resguardo", "Ajuste positivo", "Ajuste negativo",
-        "Salida de resguardo", "Traspaso desde resguardo"
+        "Salida de resguardo", "Traspaso desde resguardo", "Ingreso a rendimientos"
     };
 
     // Catálogo de permisos (módulo, acción, descripción) que usan la API y la web.

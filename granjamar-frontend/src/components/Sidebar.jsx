@@ -21,6 +21,7 @@ const menuItems = [
   },
   { label: 'Clientes', path: '/clientes', permiso: ['clientes', 'ver'] },
   { label: 'Produccion', path: '/produccion', permiso: ['produccion', 'ver'] },
+  { label: 'Ingreso a Rendimientos', path: '/rendimientos', permiso: [['produccion', 'ver'], ['inventario', 'ver']] },
   { label: 'Entradas', path: '/entradas', permiso: ['compras', 'ver'] },
   {
     label: 'Salidas',

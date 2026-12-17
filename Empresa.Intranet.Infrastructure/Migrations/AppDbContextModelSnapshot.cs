@@ -757,6 +757,10 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<long>("IdUsuario")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Observaciones")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("IdUsuario");

@@ -19,8 +19,8 @@ const kg = (n) =>
 const money = (n) =>
   n == null ? '—' : `$${Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 
-// Conpaq y Rendimientos son la misma pantalla sobre nuestras bodegas: Rendimientos muestra solo los lotes con los kilos que
-// producción sacó de más, y Conpaq todo lo demás. Nunca se suman entre sí.
+// Conpaq y Rendimientos son la misma pantalla sobre nuestras bodegas: Rendimientos muestra solo los lotes que se le
+// ingresaron a mano, y Conpaq todo lo demás. Nunca se suman entre sí.
 export default function Conpaq({ rendimientos = false }) {
   const navigate = useNavigate()
   const titulo = rendimientos ? 'Rendimientos' : 'Conpaq'
@@ -144,7 +144,7 @@ export default function Conpaq({ rendimientos = false }) {
 
   return (
     <Layout>
-      <PageHeader titulo={titulo} subtitulo={rendimientos ? 'Kilos que producción sacó de más sobre lo que usó' : undefined} />
+      <PageHeader titulo={titulo} subtitulo={rendimientos ? 'Nuestro inventario separado de Conpaq' : undefined} />
 
       <div className="px-6 md:px-10">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -168,6 +168,11 @@ export default function Conpaq({ rendimientos = false }) {
             />
             Solo productos con caja abierta
           </label>
+          {rendimientos && puede('produccion', 'crear') && (
+            <button className="gm-pill" onClick={() => navigate('/rendimientos')}>
+              Ingresar producto
+            </button>
+          )}
           {rendimientos && (
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <input

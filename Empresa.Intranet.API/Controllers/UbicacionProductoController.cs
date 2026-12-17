@@ -356,7 +356,7 @@ public async Task<IActionResult> GetTodos(
         static bool EsEntrada(string nombre)
         {
             var n = nombre.ToLower();
-            return n.Contains("compra") || n.Contains("traspaso") || n.Contains("ajuste positivo");
+            return n.Contains("compra") || n.Contains("traspaso") || n.Contains("ajuste positivo") || n.Contains("ingreso a rendimientos");
         }
 
         // Folio de la empresa (solo las entradas por compra lo tienen) y número de embarque (solo las
@@ -499,7 +499,8 @@ public async Task<IActionResult> GetTrazabilidad(uint idExistencia)
     var resultado = movimientos.Select(d => {
         bool esEntrada = d.TipoMovimiento.Nombre.ToLower().Contains("compra") ||
                          d.TipoMovimiento.Nombre.ToLower().Contains("traspaso") ||
-                         d.TipoMovimiento.Nombre.ToLower().Contains("ajuste positivo");
+                         d.TipoMovimiento.Nombre.ToLower().Contains("ajuste positivo") ||
+                         d.TipoMovimiento.Nombre.ToLower().Contains("ingreso a rendimientos");
         if (esEntrada) saldo += d.Kilos;
         else saldo -= d.Kilos;
 
