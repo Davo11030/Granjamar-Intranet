@@ -12,6 +12,7 @@ import Cargando from './components/Cargando'
 // en las pantallas que los usan.
 const Inventario = lazy(() => import('./pages/inventario/Inventario'))
 const Conpaq = lazy(() => import('./pages/inventario/Conpaq'))
+const Proveedores = lazy(() => import('./pages/inventario/Proveedores'))
 const Pedimentos = lazy(() => import('./pages/pedimentos/pedimentos'))
 const Produccion = lazy(() => import('./pages/produccion/Produccion'))
 const ProduccionForm = lazy(() => import('./pages/produccion/ProduccionForm'))
@@ -62,7 +63,12 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/inventario" element={<ProtectedRoute permiso={['inventario','ver']}><Inventario /></ProtectedRoute>} />
-          <Route path="/inventario/conpaq" element={<ProtectedRoute permiso={['inventario','ver']}><Conpaq /></ProtectedRoute>} />
+          <Route path="/inventario/conpaq" element={<ProtectedRoute permiso={['inventario','ver']}><Conpaq key="conpaq" /></ProtectedRoute>} />
+          <Route path="/inventario/rendimientos" element={<ProtectedRoute permiso={['inventario','ver']}><Conpaq key="rendimientos" rendimientos /></ProtectedRoute>} />
+          <Route path="/inventario/rendimientos/:IdEmpresa/:id" element={<ProtectedRoute permiso={['inventario','ver']}><ConsignacionHistorial key="rendimientos" rendimientos /></ProtectedRoute>} />
+          <Route path="/inventario/proveedores" element={<ProtectedRoute permiso={['inventario','ver']}><Proveedores /></ProtectedRoute>} />
+          <Route path="/inventario/proveedores/:IdEmpresa" element={<ProtectedRoute permiso={['inventario','ver']}><ResguardoBitacora key="proveedor" proveedor /></ProtectedRoute>} />
+          <Route path="/inventario/proveedores/:IdEmpresa/compra" element={<ProtectedRoute permiso={['compras','crear']}><ResguardoMovimiento key="proveedor" modo="compra" proveedor /></ProtectedRoute>} />
           <Route path="/pedimentos" element={<ProtectedRoute permiso={['documentos','ver']}><Pedimentos /></ProtectedRoute>} />
           <Route path="/produccion" element={<ProtectedRoute permiso={['produccion','ver']}><Produccion /></ProtectedRoute>} />
           <Route path="/produccion/reportes" element={<Navigate to="/produccion" replace />} />

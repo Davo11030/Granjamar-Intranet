@@ -44,9 +44,10 @@ export const getHistorialResguardo = (idEmpresa, codigoProducto, pagina = 1, por
   })
 
 // Historial de un artículo dentro de una empresa (consignación o resguardo): todos sus lotes juntos, por páginas.
-export const getHistorialEmpresa = (idEmpresa, codigoProducto, pagina = 1, porPagina = 20) =>
+// rendimientos: true = solo los lotes del inventario de Rendimientos.
+export const getHistorialEmpresa = (idEmpresa, codigoProducto, pagina = 1, porPagina = 20, rendimientos = undefined) =>
   api.get(`/UbicacionProducto/empresa/${idEmpresa}/historial/${encodeURIComponent(codigoProducto)}`, {
-    params: { pagina, porPagina },
+    params: { pagina, porPagina, rendimientos },
   })
 
 // Ajuste de inventario de un lote en una bodega: { kilosContados, motivo }. Devuelve { registro, diferencia }.

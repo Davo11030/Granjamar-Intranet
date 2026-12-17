@@ -9,6 +9,9 @@ public class Existencia
     // Si el lote lo creó producción: el lote del que provenía el producto la primera vez.
     public string? LoteOrigen { get; set; }
     public DateTime? Caducidad { get; set; }
+    // Inventario de Rendimientos: kilos que producción sacó de más sobre lo que usó. Es nuestro y está en las mismas
+    // bodegas, pero va separado de Conpaq; la marca viaja con el lote (traspasos, resguardo, producción…).
+    public bool EsRendimiento { get; set; }
     public bool Activo { get; set; } = true;
     public Producto Producto { get; set; } = null!;
     public Documento? DocumentoOrigen { get; set; }

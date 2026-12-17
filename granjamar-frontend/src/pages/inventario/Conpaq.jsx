@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import Layout from '../../components/Layout'
 import PageHeader from '../../components/PageHeader'
 import Buscador from '../../components/Buscador'
@@ -18,7 +19,12 @@ const kg = (n) =>
 const money = (n) =>
   n == null ? '—' : `$${Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 
-export default function Conpaq() {
+// Conpaq y Rendimientos son la misma pantalla sobre nuestras bodegas: Rendimientos muestra solo los lotes con los kilos que
+// producción sacó de más, y Conpaq todo lo demás. Nunca se suman entre sí.
+export default function Conpaq({ rendimientos = false }) {
+  const navigate = useNavigate()
+  const titulo = rendimientos ? 'Rendimientos' : 'Conpaq'
+  const [verAgotados, setVerAgotados] = useState(false)
   const [errorCarga, setErrorCarga] = useState(false)
   const [datos, setDatos] = useState([])
   const [productos, setProductos] = useState({})
@@ -41,7 +47,7 @@ export default function Conpaq() {
           emps.data.filter((e) => e.tipo?.toLowerCase() === 'interna' || /granjamar/i.test(e.nombre)).map((e) => String(e.id)),
         )
         setSinInterna(internas.size === 0)
-        const filas = ubs.data.filter((u) => internas.has(String(u.idEmpresa)))
+        const filas = ubs.data.filter((u) => internas.has(String(u.idEmpresa)) && !!u.esRendimiento === rendimientos)
         setDatos(filas)
         setProductos(
           Object.fromEntries((prods.data || []).map((p) => [p.codigo, p])),
@@ -94,11 +100,12 @@ export default function Conpaq() {
     const mapa = new Map()
     for (const d of filtrados) {
       // Un lote sin kilos ya no es inventario: no se lista en "Ver lotes".
-      if (!(Number(d.cantidadKilos) > 0)) continue
+      if (!(Number(d.cantidadKilos) > 0) && !(rendimientos && verAgotados)) continue
       const p = productos[d.codigoProducto] || {}
       const previo = mapa.get(d.codigoProducto)
       const lote = {
         id: d.id,
+        idEmpresa: d.idEmpresa,
         lote: d.lote,
         bodega: [d.empresa, d.direccion].filter(Boolean).join(' · '),
         cantidadKilos: Number(d.cantidadKilos || 0),
@@ -130,14 +137,14 @@ export default function Conpaq() {
     // es inventario real, así que un producto sin kilos en ningún lote no aparece aquí.
     const lista = [...mapa.values()]
     return soloAbiertas ? lista.filter((x) => x.cajasAbiertas > 0) : lista
-  }, [filtrados, productos, soloAbiertas])
+  }, [filtrados, productos, soloAbiertas, rendimientos, verAgotados])
 
   const { datosPaginados, pagina, setPagina, total, porPagina } = usePaginacion(porProducto, 20)
   const totalKg = filtrados.reduce((s, d) => s + Number(d.cantidadKilos || 0), 0)
 
   return (
     <Layout>
-      <PageHeader titulo="Conpaq" />
+      <PageHeader titulo={titulo} subtitulo={rendimientos ? 'Kilos que producción sacó de más sobre lo que usó' : undefined} />
 
       <div className="px-6 md:px-10">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -161,6 +168,19 @@ export default function Conpaq() {
             />
             Solo productos con caja abierta
           </label>
+          {rendimientos && (
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                checked={verAgotados}
+                onChange={(e) => {
+                  setVerAgotados(e.target.checked)
+                  setPagina(1)
+                }}
+              />
+              Ver agotados
+            </label>
+          )}
           <span className="text-sm font-semibold text-teal">Existencia total: {kg(totalKg)} kg</span>
         </div>
 
@@ -201,13 +221,23 @@ export default function Conpaq() {
                         <button className="gm-pill" onClick={() => setLotesDe(item)}>
                           Ver lotes
                         </button>
+                        {rendimientos &&
+                          [...new Set(item.lotes.map((l) => l.idEmpresa))].map((idEmpresa) => (
+                            <button
+                              key={idEmpresa}
+                              className="gm-pill ml-2"
+                              onClick={() => navigate(`/inventario/rendimientos/${idEmpresa}/${encodeURIComponent(item.codigoProducto)}`)}
+                            >
+                              Historial
+                            </button>
+                          ))}
                       </td>
                     </tr>
                   ))}
                   {porProducto.length === 0 && (
                     <tr>
                       <td colSpan={7} className="text-center !py-12 text-gray-400">
-                        {busqueda ? 'Sin resultados para esa búsqueda' : (errorCarga ? 'No se pudo cargar la información. Recarga la página para intentar de nuevo.' : sinInterna ? 'No hay ninguna empresa de tipo INTERNA. Dala de alta en Admin → Empresas para ver aquí su inventario.' : 'Sin existencias registradas en Conpaq')}
+                        {busqueda ? 'Sin resultados para esa búsqueda' : (errorCarga ? 'No se pudo cargar la información. Recarga la página para intentar de nuevo.' : sinInterna ? 'No hay ninguna empresa de tipo INTERNA. Dala de alta en Admin → Empresas para ver aquí su inventario.' : `Sin existencias registradas en ${titulo}`)}
                       </td>
                     </tr>
                   )}

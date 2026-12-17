@@ -13,6 +13,8 @@ const menuItems = [
     path: '/inventario',
     sub: [
       { label: 'Conpaq', path: '/inventario/conpaq', permiso: ['inventario', 'ver'] },
+      { label: 'Rendimientos', path: '/inventario/rendimientos', permiso: ['inventario', 'ver'] },
+      { label: 'Proveedores', path: '/inventario/proveedores', permiso: ['inventario', 'ver'] },
       { label: 'Pedimentos', path: '/pedimentos', permiso: ['documentos', 'ver'] },
       { label: 'Otros', path: '/otros', permiso: [['productos', 'ver'], ['catalogos', 'ver'], ['direcciones', 'ver']] },
     ],

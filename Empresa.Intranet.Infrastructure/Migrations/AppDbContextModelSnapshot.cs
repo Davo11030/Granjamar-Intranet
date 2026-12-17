@@ -623,6 +623,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<bool>("Activo")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("EsProveedor")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Nombre")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -701,6 +704,9 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<decimal?>("Costo")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("EsRendimiento")
+                        .HasColumnType("bit");
 
                     b.Property<long?>("IdDocumentoOrigen")
                         .HasColumnType("bigint");

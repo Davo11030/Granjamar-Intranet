@@ -50,11 +50,12 @@ function derivar(filas, disp) {
   const usadoDesbloqueado = {}
   let prev = null
   let usadoCadena = 0
+  let salidaCadena = 0 // lo que ya salió de esa misma entrada
   for (const f of filas) {
     const etapa = etapaDe(f)
     if (!etapa) continue
     const kilos = num(f[etapa])
-    const info = { etapa, rend: null, pct: null, aviso: null }
+    const info = { etapa, rend: null, pct: null, aviso: null, aRendimientos: 0 }
     if (etapa === 'entrada') {
       const disponible = num(desbloqueado[f.codigo]) - num(usadoDesbloqueado[f.codigo])
       if (disp && kilos > disponible + EPS)
@@ -74,8 +75,14 @@ function derivar(filas, disp) {
         if (prev.etapa === 'entrada') usadoDesbloqueado[prev.codigo] = num(usadoDesbloqueado[prev.codigo]) + prev.kilos
         else enProceso[prev.codigo] = num(enProceso[prev.codigo]) - prev.kilos
         usadoCadena = prev.kilos
+        salidaCadena = 0
         info.rend = redondo(kilos - prev.kilos)
         info.pct = prev.kilos > 0 ? redondo(((kilos - prev.kilos) / prev.kilos) * 100, 2) : 0
+      }
+      // Lo ganado (lo que sale de más sobre lo que se usó) va al inventario de Rendimientos; el resto, a Conpaq.
+      if (prev) {
+        salidaCadena += kilos
+        info.aRendimientos = redondo(Math.min(kilos, Math.max(0, salidaCadena - usadoCadena)))
       }
     }
     res.set(f.key, info)
@@ -141,6 +148,7 @@ export default function ProduccionForm({ modo = 'nuevo' }) {
         ...FILA(), codigo: r.codigo, articulo: r.articulo || '',
         entrada: et === 'entrada' ? String(r.kilos) : '', mp: et === 'mp' ? String(r.kilos) : '', salida: et === 'salida' ? String(r.kilos) : '',
         lote: r.loteOriginal ? '' : r.lote || '', loteOriginal: !!r.loteOriginal, loteNombre: r.loteSalida || '',
+        kilosRendimientos: r.kilosRendimientos,
         rendimiento: r.rendimiento != null ? String(r.rendimiento) : '', porcentaje: r.porcentaje != null ? String(r.porcentaje) : '',
       }
     })
@@ -312,6 +320,11 @@ export default function ProduccionForm({ modo = 'nuevo' }) {
                           disabled={soloLectura || !f.codigo || ocupada(col)}
                           onChange={(e) => setFila(f.key, { [col]: e.target.value })}
                         />
+                        {col === 'salida' && esSalida && num(soloLectura ? f.kilosRendimientos : c?.aRendimientos) > 0 && (
+                          <p className="ml-auto mt-1 max-w-[11rem] text-right text-xs font-semibold text-teal">
+                            {n3(soloLectura ? f.kilosRendimientos : c.aRendimientos)} kg a Rendimientos
+                          </p>
+                        )}
                         {c?.aviso && etapa === col && !soloLectura && (
                           <p className="ml-auto mt-1 max-w-[11rem] text-right text-xs font-semibold text-amber-600">{c.aviso}</p>
                         )}

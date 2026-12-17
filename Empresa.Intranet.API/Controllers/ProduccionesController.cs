@@ -75,6 +75,12 @@ public class ProduccionesController : ControllerBase
 
         var idsLotes = filas.SelectMany(f => new[] { f.IdExistenciaSalida, f.IdExistenciaExtra }).Where(i => i.HasValue).Select(i => i!.Value).ToList();
         var lotes = await _context.Existencias.AsNoTracking().Where(x => idsLotes.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Lote);
+        // Lo que de verdad entró al inventario de Rendimientos (los reportes de antes no mandaban nada ahí).
+        var idsDetalle = filas.SelectMany(f => new[] { f.IdDetalleMovimiento, f.IdDetalleMovimientoExtra }).Where(i => i.HasValue).Select(i => i!.Value).ToList();
+        var aRendimientos = await _context.DetallesMovimiento.AsNoTracking()
+            .Where(x => idsDetalle.Contains(x.Id) && x.Existencia != null && x.Existencia.EsRendimiento)
+            .ToDictionaryAsync(x => x.Id, x => x.Kilos);
+        decimal ARendimientos(uint? id) => id is { } i ? aRendimientos.GetValueOrDefault(i) : 0;
         return Ok(new
         {
             Fecha = dia.ToString("yyyy-MM-dd"),
@@ -94,6 +100,7 @@ public class ProduccionesController : ControllerBase
                 f.Porcentaje,
                 f.Lote,
                 f.LoteOriginal,
+                KilosRendimientos = ARendimientos(f.IdDetalleMovimiento) + ARendimientos(f.IdDetalleMovimientoExtra),
                 LoteSalida = f.IdExistenciaSalida is { } l ? lotes.GetValueOrDefault(l) : null
             })
         });
@@ -164,6 +171,8 @@ public class ProduccionesController : ControllerBase
         public ProduccionReporteFila F = null!;
         public decimal? RendimientoManual;
         public decimal? PorcentajeManual;
+        // Kilos de esta salida que pasan de lo que se usó: van al inventario de Rendimientos.
+        public decimal KilosRendimiento;
     }
 
     // Núcleo de crear y editar. "diaEditado" = null al crear; la fecha del reporte (yyyy-MM-dd) al editar.
@@ -241,6 +250,7 @@ public class ProduccionesController : ControllerBase
         var derivadas = new List<Derivada>();
         Derivada? prev = null;
         decimal usadoCadena = 0;
+        decimal salidaCadena = 0;   // lo que ya salió de esa misma entrada
         var orden = 0;
         foreach (var (d, etapa) in items)
         {
@@ -302,9 +312,13 @@ public class ProduccionesController : ControllerBase
                     {
                         UsaAnterior(prev.F.Etapa == ProduccionReporteFila.Entrada ? ProduccionReporteFila.UsoDesbloqueado : ProduccionReporteFila.UsoProceso);
                         usadoCadena = f.KilosUsados;
+                        salidaCadena = 0;
                         f.Rendimiento = d.Kilos - f.KilosUsados;
                         f.Porcentaje = f.KilosUsados > 0 ? Math.Round((d.Kilos - f.KilosUsados) / f.KilosUsados * 100, 2) : 0m;
                     }
+                    // Lo ganado: lo que esta salida, sumada a las anteriores de la misma entrada, pasa de lo que se usó.
+                    salidaCadena += f.Kilos;
+                    der.KilosRendimiento = Math.Min(f.Kilos, Math.Max(0, salidaCadena - usadoCadena));
                     if (der.RendimientoManual.HasValue) f.Rendimiento = der.RendimientoManual;
                     if (der.PorcentajeManual.HasValue) f.Porcentaje = der.PorcentajeManual;
                     break;
@@ -313,7 +327,7 @@ public class ProduccionesController : ControllerBase
             prev = der;
         }
 
-        // ── Aplicar: las salidas ingresan a Conpaq como lote nuevo.
+        // ── Aplicar: las salidas ingresan a Conpaq como lote nuevo; lo ganado, al inventario de Rendimientos.
         var idIngreso = await _prod.TipoMovimientoAsync("Traspaso de producción", crear: true);
         HistorialMovimiento? historial = null;
         foreach (var der in derivadas)
@@ -330,23 +344,19 @@ public class ProduccionesController : ControllerBase
             if (f.LoteOriginal && origenLote == null)
                 return BadRequest(new { mensaje = $"No se conoce el lote de origen de {f.CodigoProducto}: escribe el lote de la salida." });
             var idDireccionIngreso = await _prod.DireccionIngresoAsync(f.IdDireccionOrigen);
-            decimal kilosLote = f.Kilos, kilosExtra = 0;
-            string nombreLote;
-            if (f.LoteOriginal)
-            {
-                // El lote del que provenía el producto la primera vez. Si salió directo de la entrada y sobró peso,
-                // el lote original conserva su peso y lo sobrante crea un lote nuevo.
-                nombreLote = origenLote!;
-                if (f.Uso == ProduccionReporteFila.UsoDesbloqueado && f.Kilos > f.KilosUsados)
-                {
-                    kilosLote = f.KilosUsados;
-                    kilosExtra = f.Kilos - f.KilosUsados;
-                }
-            }
-            else
-                nombreLote = f.Lote ?? await _prod.LoteAutomaticoAsync(dia);
+            // LoteOriginal: el lote del que provenía el producto la primera vez.
+            var nombreLote = f.LoteOriginal ? origenLote! : f.Lote ?? await _prod.LoteAutomaticoAsync(dia);
+            // Si solo una parte es ganancia se separa en su propio lote (nunca se mezclan los dos inventarios en uno).
+            // Si todo el renglón es ganancia, su único lote es de Rendimientos.
+            var todoRendimiento = der.KilosRendimiento >= f.Kilos;
+            var kilosExtra = todoRendimiento ? 0 : der.KilosRendimiento;
+            var kilosLote = f.Kilos - kilosExtra;
 
-            var lote = new Existencia { Lote = nombreLote, CodigoProducto = f.CodigoProducto, LoteOrigen = origenLote, Caducidad = caducidadOrigen };
+            var lote = new Existencia
+            {
+                Lote = nombreLote, CodigoProducto = f.CodigoProducto, LoteOrigen = origenLote, Caducidad = caducidadOrigen,
+                EsRendimiento = todoRendimiento
+            };
             _context.Existencias.Add(lote);
             _context.UbicacionesProducto.Add(new UbicacionProducto { Existencia = lote, IdDireccion = idDireccionIngreso, CantidadKilos = kilosLote });
             var det = new DetalleMovimiento { HistorialMovimiento = historial, Existencia = lote, Kilos = kilosLote, IdTipoMovimiento = idIngreso, IdDireccion = idDireccionIngreso };
@@ -358,7 +368,13 @@ public class ProduccionesController : ControllerBase
 
             if (kilosExtra > 0)
             {
-                var loteExtra = new Existencia { Lote = await _prod.LoteAutomaticoAsync(dia), CodigoProducto = f.CodigoProducto, LoteOrigen = origenLote, Caducidad = caducidadOrigen };
+                // Con un lote escrito a mano, la ganancia lleva el mismo nombre; con el original, uno nuevo (como antes).
+                var loteExtra = new Existencia
+                {
+                    Lote = f.LoteOriginal || f.Lote == null ? await _prod.LoteAutomaticoAsync(dia) : f.Lote,
+                    CodigoProducto = f.CodigoProducto, LoteOrigen = origenLote, Caducidad = caducidadOrigen,
+                    EsRendimiento = true
+                };
                 _context.Existencias.Add(loteExtra);
                 _context.UbicacionesProducto.Add(new UbicacionProducto { Existencia = loteExtra, IdDireccion = idDireccionIngreso, CantidadKilos = kilosExtra });
                 var detExtra = new DetalleMovimiento { HistorialMovimiento = historial, Existencia = loteExtra, Kilos = kilosExtra, IdTipoMovimiento = idIngreso, IdDireccion = idDireccionIngreso };
@@ -380,6 +396,7 @@ public class ProduccionesController : ControllerBase
             renglones = derivadas.Count,
             entrada = derivadas.Where(x => x.F.Etapa == ProduccionReporteFila.Entrada).Sum(x => x.F.Kilos),
             salida = derivadas.Where(x => x.F.Etapa == ProduccionReporteFila.Salida).Sum(x => x.F.Kilos),
+            aRendimientos = derivadas.Sum(x => x.KilosRendimiento),
             detalles = await DetallesAuditoriaAsync(derivadas.Select(x => x.F))
         }, usuario);
 

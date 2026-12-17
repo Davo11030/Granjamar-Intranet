@@ -21,7 +21,7 @@ const TIPOS = ['INTERNA', 'Resguardo', 'Consignacion', 'Cliente', 'Proveedor']
 const DIR_VACIA = { estado: '', municipio: '', direccion: '', codigoPostal: '', segmento: '', serieFactura: '', serieRemision: '', cuenta: '' }
 // Las direcciones de la empresa interna (Granjamar) son locaciones de venta: llevan las series y la CTA del corte de caja.
 const esInternaTipo = (tipo, nombre) => (tipo || '').toLowerCase() === 'interna' || /granjamar/i.test(nombre || '')
-const FORM = { nombre: '', rfc: '', tipo: 'INTERNA', urlLogo: '', direcciones: [{ ...DIR_VACIA }] }
+const FORM = { nombre: '', rfc: '', tipo: 'INTERNA', esProveedor: false, urlLogo: '', direcciones: [{ ...DIR_VACIA }] }
 
 export default function Empresas() {
   const [errorCarga, setErrorCarga] = useState(false)
@@ -67,7 +67,7 @@ export default function Empresas() {
       : []
     setForm(
       empresa
-        ? { nombre: empresa.nombre, rfc: empresa.rfc || '', tipo: empresa.tipo || 'INTERNA', urlLogo: empresa.urlLogo || '', direcciones: existentes }
+        ? { nombre: empresa.nombre, rfc: empresa.rfc || '', tipo: empresa.tipo || 'INTERNA', esProveedor: !!empresa.esProveedor, urlLogo: empresa.urlLogo || '', direcciones: existentes }
         : { ...FORM, direcciones: [{ ...DIR_VACIA }] },
     )
     setModal(true)
@@ -93,6 +93,7 @@ export default function Empresas() {
         nombre: form.nombre.trim(),
         rfc: form.rfc.trim() || null,
         tipo: form.tipo,
+        esProveedor: form.esProveedor,
         urlLogo: form.urlLogo.trim() || null,
         direcciones: dirsValidas.map((d) => ({
           id: d.id || null,
@@ -170,7 +171,14 @@ export default function Empresas() {
                       <tr>
                         <td className="font-semibold">{e.nombre}</td>
                         <td className="font-mono text-sm">{e.rfc || '—'}</td>
-                        <td>{e.tipo || '—'}</td>
+                        <td>
+                          {e.tipo || '—'}
+                          {e.esProveedor && (
+                            <span className="ml-2 whitespace-nowrap rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-700">
+                              Le compramos
+                            </span>
+                          )}
+                        </td>
                         <td>
                           <button
                             className="gm-pill"
@@ -286,6 +294,21 @@ export default function Empresas() {
                 <option key={t}>{t}</option>
               ))}
             </select>
+          </label>
+          <label className="flex items-start gap-2 sm:col-span-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={form.esProveedor}
+              onChange={(e) => setForm({ ...form, esProveedor: e.target.checked })}
+            />
+            <span className="text-sm">
+              <span className="font-semibold text-teal">Es proveedor (le compramos producto)</span>
+              <span className="block text-xs text-gray-500">
+                Permite registrarle compras que entran directo a Conpaq, sea cual sea su tipo. Las importaciones con pedimento
+                siguen por Entradas. Si se quita, sus compras anteriores se conservan.
+              </span>
+            </span>
           </label>
         </div>
 

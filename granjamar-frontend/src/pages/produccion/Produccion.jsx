@@ -16,6 +16,7 @@ import {
   idsEmpresaPermitidos,
   filtrarPorEmpresasPermitidas,
   nombreEmpresa,
+  nombreLote,
   esEmpresaInterna,
   ordenarOpciones,
 } from '../../utils/ubicaciones'
@@ -246,7 +247,7 @@ export default function Produccion() {
                                 <option value="">{f.idExistencia && !opciones.some((o) => seleccionada && o.id === seleccionada.id) ? f.lote || 'Origen' : 'Selecciona…'}</option>
                                 {ordenarOpciones(opciones, empresas).map((u) => (
                                   <option key={u.id} value={u.id}>
-                                    {nombreEmpresa(empresas, u.idEmpresa)} — {u.lote} ({n3(disponibleDe(u))} kg)
+                                    {nombreEmpresa(empresas, u.idEmpresa)} — {nombreLote(u)} ({n3(disponibleDe(u))} kg)
                                   </option>
                                 ))}
                               </select>

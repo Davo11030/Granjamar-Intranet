@@ -9,6 +9,7 @@ import { useToast } from '../../context/ToastContext'
 import { useAuth } from '../../context/AuthContext'
 import { getEmbarque, getEmbarquesPorNumero, guardarSolicitud } from '../../api/embarques'
 import { getProductos, getUbicaciones } from '../../api/inventario'
+import { nombreLote } from '../../utils/ubicaciones'
 import { avisar } from '../../utils/avisoCarga'
 import { kilosSueltos } from '../../utils/stock'
 
@@ -173,7 +174,8 @@ export default function Solicitud() {
         const e = resEmbarque.data
         setCompletado(e?.estado === 'Completado')
         const productos = resProductos.data
-        setUbicaciones(resUbicaciones.data)
+        // El nombre con su etiqueta separa los lotes de Rendimientos de los de Conpaq en todo el reparto, aunque se llamen igual.
+        setUbicaciones(resUbicaciones.data.map((u) => ({ ...u, lote: nombreLote(u) })))
         const hermanos = e?.numero
           ? await getEmbarquesPorNumero(e.numero)
               .then((r) => (r.data.length ? r.data : [e]))

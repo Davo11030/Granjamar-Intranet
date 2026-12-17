@@ -89,6 +89,8 @@ public async Task<IActionResult> GetTodos(
         CodigoProducto = u.Existencia.CodigoProducto,
         // Para que la venta tome primero el lote que caduca antes (FEFO).
         Caducidad = u.Existencia.Caducidad,
+        // Del inventario de Rendimientos (separado de Conpaq).
+        EsRendimiento = u.Existencia.EsRendimiento,
         u.IdDireccion,
         Direccion = u.Direccion.DireccionTexto,
         Empresa = u.Direccion.Empresa != null
@@ -278,10 +280,11 @@ public async Task<IActionResult> GetTodos(
     // Historial de UN producto dentro de una empresa de resguardo: todos sus lotes juntos, con el
     // inventario final corriendo. Lo que ya estaba en el resguardo antes de que se registraran
     // movimientos (stock sin historial) aparece como primer renglón "Saldo previo".
+    // rendimientos=true deja solo los lotes del inventario de Rendimientos (false, solo los demás; sin valor, todos).
     [RequierePermiso("inventario","ver","existencias/ver","ventas/crear","ventas/editar","embarques/crear","embarques/editar","produccion/crear")]
     [HttpGet("resguardo/{idEmpresa}/historial/{codigoProducto}")]
     [HttpGet("empresa/{idEmpresa}/historial/{codigoProducto}")]
-    public async Task<IActionResult> GetHistorialResguardo(uint idEmpresa, string codigoProducto, [FromQuery] int pagina = 1, [FromQuery] int porPagina = 20)
+    public async Task<IActionResult> GetHistorialResguardo(uint idEmpresa, string codigoProducto, [FromQuery] int pagina = 1, [FromQuery] int porPagina = 20, [FromQuery] bool? rendimientos = null)
     {
         if (pagina < 1) pagina = 1;
         porPagina = Math.Clamp(porPagina, 1, 200);
@@ -300,13 +303,15 @@ public async Task<IActionResult> GetTodos(
             .Include(d => d.DetalleTransporte!).ThenInclude(dt => dt.Chofer)
             .Include(d => d.DetalleTransporte!).ThenInclude(dt => dt.Tractocamion).ThenInclude(t => t!.Empresa)
             .Where(d => d.IdExistencia != null && d.Existencia!.CodigoProducto == codigoProducto
-                && d.Direccion != null && d.Direccion.IdEmpresa == idEmpresa)
+                && d.Direccion != null && d.Direccion.IdEmpresa == idEmpresa
+                && (rendimientos == null || d.Existencia!.EsRendimiento == rendimientos))
             .ToListAsync();
 
         var stock = await _context.UbicacionesProducto
             .Include(u => u.Existencia).ThenInclude(e => e.DocumentoOrigen).ThenInclude(doc => doc!.DocumentoTipo)
             .Include(u => u.Direccion)
-            .Where(u => u.Existencia.CodigoProducto == codigoProducto && u.Direccion.IdEmpresa == idEmpresa)
+            .Where(u => u.Existencia.CodigoProducto == codigoProducto && u.Direccion.IdEmpresa == idEmpresa
+                && (rendimientos == null || u.Existencia.EsRendimiento == rendimientos))
             .ToListAsync();
 
         // Los embarques descuentan stock a través de su SOLICITUD (lote por lote), que no deja un
@@ -319,6 +324,7 @@ public async Task<IActionResult> GetTodos(
             .Include(s => s.Embarque).ThenInclude(e => e.DetalleTransporte).ThenInclude(dt => dt!.Tractocamion).ThenInclude(t => t!.Empresa)
             .Where(s => s.Embarque.Activo
                 && s.Existencia.CodigoProducto == codigoProducto
+                && (rendimientos == null || s.Existencia.EsRendimiento == rendimientos)
                 && _context.Direcciones.Any(d => d.Id == s.IdDireccion && d.IdEmpresa == idEmpresa)
                 && !_context.DetallesMovimiento.Any(d => d.IdHistorial == s.Embarque.IdHistorial && d.IdExistencia != null))
             .ToListAsync();

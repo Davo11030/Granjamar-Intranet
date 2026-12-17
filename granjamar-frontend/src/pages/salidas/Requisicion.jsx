@@ -223,6 +223,7 @@ export default function Requisicion() {
         empresa: u.empresa,
         direccion: u.direccion,
         cantidadKilos: (prev?.cantidadKilos || 0) + Number(u.cantidadKilos || 0),
+        kilosRendimientos: (prev?.kilosRendimientos || 0) + (u.esRendimiento ? Number(u.cantidadKilos || 0) : 0),
       })
     }
     return [...porDireccion.values()]
@@ -503,6 +504,11 @@ export default function Requisicion() {
                                     />
                                     <BadgeStock kilos={stockDisponible} insuficiente={excede} />
                                   </div>
+                                  {ubicacionSel?.kilosRendimientos > 0 && (
+                                    <span className="text-xs text-teal">
+                                      Incluye {n3(ubicacionSel.kilosRendimientos)} kg de Rendimientos (el lote se elige en la Solicitud)
+                                    </span>
+                                  )}
                                   {(() => {
                                     const a = apartadoDe(f.codigo, f.idDireccionOrigen)
                                     if (!a || !(Number(a.kilos) > 0)) return null

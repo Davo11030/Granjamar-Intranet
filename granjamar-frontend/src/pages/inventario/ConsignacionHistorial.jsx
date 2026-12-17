@@ -23,7 +23,8 @@ const loteInterno = (m) => (m.esEntrada && m.folio && m.lote === m.folio ? '—'
 // Historial de UN artículo dentro de una empresa en consignación: todos sus lotes en una sola tabla,
 // con inventario final corriendo. En los embarques, la descripción es la empresa transportista y el
 // lote interno es el número de embarque.
-export default function ConsignacionHistorial() {
+// Con rendimientos, el de nuestros lotes del inventario de Rendimientos.
+export default function ConsignacionHistorial({ rendimientos = false }) {
   const { IdEmpresa, idEmpresa, id } = useParams()
   const empresaId = IdEmpresa || idEmpresa
   const codigo = decodeURIComponent(id)
@@ -35,11 +36,11 @@ export default function ConsignacionHistorial() {
   // Los movimientos llegan por páginas de 20 (el saldo corrido ya viene calculado con todos).
   useEffect(() => {
     setCargando(true)
-    getHistorialEmpresa(empresaId, codigo, pagina)
+    getHistorialEmpresa(empresaId, codigo, pagina, 20, rendimientos || undefined)
       .then((res) => setDatos(res.data))
-      .catch(avisar('No se pudo cargar el historial de consignación'))
+      .catch(avisar('No se pudo cargar el historial'))
       .finally(() => setCargando(false))
-  }, [empresaId, codigo, pagina])
+  }, [empresaId, codigo, pagina, rendimientos])
 
   // El servidor los entrega del más reciente al más viejo; el saldo previo sin fecha queda al final.
   const movs = datos?.movimientos || []
@@ -47,7 +48,7 @@ export default function ConsignacionHistorial() {
 
   return (
     <Layout>
-      <PageHeader titulo="Historial de trazabilidad" subtitulo={datos ? `${p.codigo} — con ${datos.empresa}` : ''} />
+      <PageHeader titulo="Historial de trazabilidad" subtitulo={datos ? `${p.codigo} — ${rendimientos ? 'Rendimientos' : `con ${datos.empresa}`}` : ''} />
 
       <div className="px-6 md:px-10">
         {p && (
@@ -77,7 +78,7 @@ export default function ConsignacionHistorial() {
               <thead>
                 <tr>
                   <th className="italic">Fecha</th>
-                  <th>Folio {datos.empresa}</th>
+                  <th>{rendimientos ? 'Movimiento' : `Folio ${datos.empresa}`}</th>
                   <th>Descripción</th>
                   <th className="text-right">Cajas</th>
                   <th className="text-right">Transacción</th>
@@ -96,7 +97,7 @@ export default function ConsignacionHistorial() {
                           {m.fecha ? fechaCompleta(m.fecha) : '—'}
                         </span>
                       </td>
-                      <td className="text-sm">{m.esEntrada ? m.folio || '—' : '—'}</td>
+                      <td className="text-sm">{rendimientos ? m.tipoMovimiento : m.esEntrada ? m.folio || '—' : '—'}</td>
                       <td className="text-sm text-gray-500">
                         {esEmbarque ? m.empresaTransporte || '—' : m.bodega || '—'}
                       </td>
@@ -106,7 +107,7 @@ export default function ConsignacionHistorial() {
                       </td>
                       <td className="text-right font-bold text-marca">{num(m.invFinal)}</td>
                       <td className="text-sm">{m.nombreChofer || '—'}</td>
-                      <td className="text-sm font-semibold">{esEmbarque ? `Embarque #${m.numeroEmbarque}` : loteInterno(m)}</td>
+                      <td className="text-sm font-semibold">{esEmbarque ? `Embarque #${m.numeroEmbarque}${rendimientos ? ` · ${m.lote}` : ''}` : loteInterno(m)}</td>
                     </tr>
                   )
                 })}

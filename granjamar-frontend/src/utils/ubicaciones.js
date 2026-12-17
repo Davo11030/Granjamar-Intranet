@@ -3,6 +3,9 @@ const esInterna = (e) => e.tipo?.toLowerCase() === 'interna' || /granjamar/i.tes
 const esConsignacion = (e) => e.tipo?.toLowerCase() === 'consignacion'
 const esResguardo = (e) => e.tipo?.toLowerCase() === 'resguardo'
 
+// Nombre del lote como se elige en las pantallas: los del inventario de Rendimientos se distinguen de los de Conpaq.
+export const nombreLote = (u) => (u?.esRendimiento ? `${u.lote ?? ''} · Rendimientos` : u?.lote)
+
 // Devuelve el Set de ids de empresa permitidos según las reglas del módulo que llama.
 // { interna, consignacion, resguardo } todos opcionales/booleanos; ninguno = ningún filtro (todas).
 export function idsEmpresaPermitidos(empresas, { interna = false, consignacion = false, resguardo = false } = {}) {

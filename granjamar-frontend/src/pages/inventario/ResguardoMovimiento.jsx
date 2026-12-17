@@ -9,6 +9,7 @@ import { getUbicaciones, getProductos } from '../../api/inventario'
 import { getEmpresas, getDirecciones } from '../../api/destinos'
 import { crearSalidaResguardo, crearEntradaResguardo, crearCompraResguardo, getFormatoResguardo } from '../../api/resguardo'
 import { avisar } from '../../utils/avisoCarga'
+import { nombreLote } from '../../utils/ubicaciones'
 import { fechaHoy } from '../../utils/fecha'
 
 // Captura de un movimiento con la empresa de resguardo (BBR) con los mismos datos de su "Solicitud de citas":
@@ -52,7 +53,8 @@ const TEXTOS = {
   },
 }
 
-export default function ResguardoMovimiento({ modo }) {
+// proveedor: la compra se abrió desde Inventario → Proveedores y regresa ahí (la empresa puede no ser de resguardo).
+export default function ResguardoMovimiento({ modo, proveedor = false }) {
   const { IdEmpresa } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
@@ -96,7 +98,7 @@ export default function ResguardoMovimiento({ modo }) {
       .catch(() => {})
   }, [IdEmpresa, esCompra])
 
-  const nombre = empresa?.nombre || 'resguardo'
+  const nombre = empresa?.nombre || (proveedor ? 'proveedor' : 'resguardo')
   const textos = TEXTOS[modo]
   const idsInternas = useMemo(() => new Set(empresas.filter(esInterna).map((e) => String(e.id))), [empresas])
 
@@ -222,7 +224,7 @@ export default function ResguardoMovimiento({ modo }) {
             ? `Salida registrada (folio ${data.id}): ${kg(totales.kilos)} kg de ${nombre} a Conpaq`
             : `Entrada registrada (folio ${data.id}): ${kg(totales.kilos)} kg a ${nombre}`,
       )
-      navigate(`/inventario/resguardo/${IdEmpresa}/bitacora`, { state: { nuevo: data.id } })
+      navigate(proveedor ? `/inventario/proveedores/${IdEmpresa}` : `/inventario/resguardo/${IdEmpresa}/bitacora`, { state: { nuevo: data.id } })
     } catch (e) {
       toast.error(e.response?.data?.mensaje || 'No se pudo guardar')
     } finally {
@@ -354,7 +356,7 @@ export default function ResguardoMovimiento({ modo }) {
                             <option value="">{f.codigoProducto ? 'Selecciona…' : 'Elige el producto'}</option>
                             {lotes.map((u) => (
                               <option key={u.id} value={u.id}>
-                                {u.lote} · {u.direccion} ({kg(u.cantidadKilos)} kg)
+                                {nombreLote(u)} · {u.direccion} ({kg(u.cantidadKilos)} kg)
                               </option>
                             ))}
                           </select>

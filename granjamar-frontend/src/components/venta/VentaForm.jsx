@@ -46,6 +46,7 @@ const precioConDescuento = (art) => {
 const FILA_VACIA = {
   codigo: '', descripcion: '', kilosCaja: 0, pesoVariado: false, porKilo: false, kilosSueltos: '', precioKilo: 0, desc: 0,
   cantCajas: 1, cantKilos: 0, precioCaja: 0, importe: 0, stockDisponible: 0,
+  rendimiento: false, // de qué inventario sale: Conpaq o Rendimientos (nunca se mezclan en un renglón)
 }
 
 const ENTREGAS = ['Mostrador', 'Rampa 1', 'Rampa 2', 'Rampa 3', 'Rampa 4 (puerta azul)']
@@ -186,8 +187,10 @@ export default function VentaForm({ modo, ventaEditar = null }) {
       : propias
   }, [ubicacionesTodas, empresas, ventaEditar, misLocaciones])
 
-  const stockDe = (codigo) =>
-    ubicaciones.filter((u) => u.codigoProducto === codigo).reduce((s, u) => s + Number(u.cantidadKilos || 0), 0)
+  const ubicacionesDe = (codigo, rendimiento) =>
+    ubicaciones.filter((u) => u.codigoProducto === codigo && !!u.esRendimiento === !!rendimiento)
+  const stockDe = (codigo, rendimiento = false) =>
+    ubicacionesDe(codigo, rendimiento).reduce((s, u) => s + Number(u.cantidadKilos || 0), 0)
 
   // "Por kilo": se venden kilos sueltos (menos de una caja o una cantidad que no es de cajas completas) en vez de cajas.
   // El precio con el descuento del renglón se redondea a centavos aquí mismo, porque así se guarda en la venta: el importe
@@ -224,6 +227,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
       precioKilo: Number(p.precioKilo) || 0,
       desc: 0,
       cantCajas: 1,
+      rendimiento: false,
       stockDisponible: stockDe(codigo),
     })
   }
@@ -236,12 +240,13 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     precargada.current = true
     const v = ventaEditar
 
-    // Un renglón por producto y precio (una venta guarda un renglón por lote).
+    // Un renglón por producto, precio e inventario (una venta guarda un renglón por lote).
     const grupos = new Map()
     for (const d of v.detalles || []) {
       if (!d.producto) continue
-      const clave = `${d.producto}|${d.precioKilo ?? ''}`
-      const g = grupos.get(clave) || { codigo: d.producto, precioKilo: d.precioKilo, kilos: 0 }
+      const rendimiento = ubicacionesTodas.some((u) => Number(u.idExistencia) === Number(d.idExistencia) && u.esRendimiento)
+      const clave = `${d.producto}|${d.precioKilo ?? ''}|${rendimiento}`
+      const g = grupos.get(clave) || { codigo: d.producto, precioKilo: d.precioKilo, rendimiento, kilos: 0 }
       g.kilos += Number(d.kilos || 0)
       grupos.set(clave, g)
     }
@@ -263,7 +268,8 @@ export default function VentaForm({ modo, ventaEditar = null }) {
         pesoVariado: !(pesoCaja > 0),
         precioKilo: g.precioKilo != null ? Number(g.precioKilo) : Number(p?.precioKilo) || 0,
         cantCajas: cajasCompletas ? Math.round(cajas) : 1,
-        stockDisponible: stockDe(g.codigo),
+        rendimiento: g.rendimiento,
+        stockDisponible: stockDe(g.codigo, g.rendimiento),
       })
     })
     if (filas.length) setArticulos(filas)
@@ -386,7 +392,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     try {
       const detalles = []
       for (const art of articulos.filter((a) => a.codigo && a.cantKilos > 0)) {
-        const ubs = ubicaciones.filter((u) => u.codigoProducto === art.codigo)
+        const ubs = ubicacionesDe(art.codigo, art.rendimiento)
         const sel = seleccionarUbicaciones(ubs, art.cantKilos, art.pesoVariado ? 0 : art.kilosCaja)
         if (!sel) {
           setGuardando(false)
@@ -582,7 +588,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
             <tbody>
               {articulos.map((art, i) => {
                 const excede = art.codigo && art.cantKilos > art.stockDisponible
-                const delProducto = art.codigo ? ubicaciones.filter((u) => u.codigoProducto === art.codigo) : []
+                const delProducto = art.codigo ? ubicacionesDe(art.codigo, art.rendimiento) : []
                 const abiertas =
                   art.codigo && !art.pesoVariado
                     ? cajasAbiertas(delProducto.filter((u) => !estaCaducado(u)), art.kilosCaja)
@@ -629,6 +635,20 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                       {art.descripcion || '—'}
                       {art.codigo && (
                         <div className="mt-1">
+                          {(art.rendimiento || stockDe(art.codigo, true) > 0) && (
+                            <select
+                              className="mb-1 block rounded border border-gray-300 px-1 py-0.5 text-xs font-semibold text-teal"
+                              aria-label={`Inventario del que sale ${art.codigo}`}
+                              value={art.rendimiento ? 'rendimientos' : 'conpaq'}
+                              onChange={(e) => {
+                                const rendimiento = e.target.value === 'rendimientos'
+                                setFila(i, { rendimiento, stockDisponible: stockDe(art.codigo, rendimiento) })
+                              }}
+                            >
+                              <option value="conpaq">Conpaq ({n3(stockDe(art.codigo))} kg)</option>
+                              <option value="rendimientos">Rendimientos ({n3(stockDe(art.codigo, true))} kg)</option>
+                            </select>
+                          )}
                           <BadgeStock kilos={art.stockDisponible} insuficiente={excede} />
                           {abiertas.length > 0 && (
                             <div className="mt-1 text-xs font-semibold text-amber-700">
