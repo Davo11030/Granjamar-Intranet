@@ -7,7 +7,7 @@ public class EmpresaDto
     public string? Rfc { get; set; }
     public string? UrlLogo { get; set; }
     public string? Tipo { get; set; }
-    public bool EsProveedor { get; set; }
+    public bool EsVendedor { get; set; }
 }
 
 public class CrearEmpresaDto
@@ -18,7 +18,7 @@ public class CrearEmpresaDto
     public string? UrlLogo { get; set; }
     public string? Tipo { get; set; }
     // Sin valor: al modificar se queda como estaba.
-    public bool? EsProveedor { get; set; }
+    public bool? EsVendedor { get; set; }
     // Opcional: las direcciones de la empresa, para guardarlas junto con ella en una sola operación. Las que traen Id
     // se actualizan; las que no, se crean. Las que no vienen no se tocan (la baja de una dirección va aparte).
     public List<DireccionEmpresaDto>? Direcciones { get; set; }

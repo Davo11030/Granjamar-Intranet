@@ -623,7 +623,7 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<bool>("Activo")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("EsProveedor")
+                    b.Property<bool>("EsVendedor")
                         .HasColumnType("bit");
 
                     b.Property<string>("Nombre")

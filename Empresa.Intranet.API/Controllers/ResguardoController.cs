@@ -15,9 +15,9 @@ namespace Empresa.Intranet.API.Controllers;
 // Movimientos con una empresa de resguardo (BBR) con los datos de su "Solicitud de citas":
 //   POST {idEmpresa}/salida   producto nuestro que sale del resguardo y entra a Conpaq (también queda en Entradas).
 //   POST {idEmpresa}/entrada  producto de Conpaq que se manda a guardar al resguardo.
-//   POST {idEmpresa}/compra   producto que se le compra a una empresa PROVEEDOR (casilla "Es proveedor" de Empresas, sea
+//   POST {idEmpresa}/compra   producto que se le compra a una empresa VENDEDOR (casilla "Es vendedor" de Empresas, sea
 //                             o no de resguardo): entra directo a Conpaq con su nota de compra.
-//   GET  proveedores          empresas a las que se les puede comprar y las que conservan compras de antes.
+//   GET  vendedores          empresas a las que se les puede comprar y las que conservan compras de antes.
 //   GET  {idEmpresa}/bitacora todos los movimientos, para la bitácora y sus descargas (PDF/Excel).
 //   POST movimientos/{id}/cancelar  deshace un movimiento si su producto no se ha usado.
 [ApiController]
@@ -300,27 +300,27 @@ public class ResguardoController : ControllerBase
         await _context.SaveChangesAsync();
     }
 
-    // GET api/resguardo/proveedores — a quién se le puede comprar. La que deja de ser proveedor sigue en la lista (con
-    // EsProveedor en falso) si tiene compras, para que su historial no se pierda de vista.
+    // GET api/resguardo/vendedores — a quién se le puede comprar. La que deja de ser vendedor sigue en la lista (con
+    // EsVendedor en falso) si tiene compras, para que su historial no se pierda de vista.
     [RequierePermiso("inventario", "ver", "compras/ver", "compras/crear")]
-    [HttpGet("proveedores")]
-    public async Task<IActionResult> Proveedores() =>
+    [HttpGet("vendedores")]
+    public async Task<IActionResult> Vendedores() =>
         Ok(await _context.Empresas.AsNoTracking()
-            .Where(e => e.Activo && (e.EsProveedor
+            .Where(e => e.Activo && (e.EsVendedor
                 || _context.MovimientosResguardo.Any(m => m.IdEmpresa == e.Id && m.Tipo == Compra)))
             .OrderBy(e => e.Nombre)
-            .Select(e => new { e.Id, e.Nombre, e.Tipo, e.EsProveedor })
+            .Select(e => new { e.Id, e.Nombre, e.Tipo, e.EsVendedor })
             .ToListAsync());
 
-    // ── Compra: producto que se le compra a un proveedor; entra directo a Conpaq ─────────────────────────────────
+    // ── Compra: producto que se le compra a un vendedor; entra directo a Conpaq ─────────────────────────────────
     [HttpPost("{idEmpresa}/compra")]
     public async Task<IActionResult> CrearCompra(uint idEmpresa, [FromBody] CrearMovimientoResguardoDto dto)
     {
         if (!await _permisos.TienePermisoAsync(this.IdUsuarioActual(), "compras", "crear")) return this.SinPermiso();
         var error = ValidarEncabezado(dto);
         if (error != null) return BadRequest(new { mensaje = error });
-        if (!await _context.Empresas.AnyAsync(e => e.Id == idEmpresa && e.Activo && e.EsProveedor))
-            return BadRequest(new { mensaje = "Esa empresa no es proveedor. Márcala como proveedor en Admin → Empresas para poder comprarle" });
+        if (!await _context.Empresas.AnyAsync(e => e.Id == idEmpresa && e.Activo && e.EsVendedor))
+            return BadRequest(new { mensaje = "Esa empresa no está marcada como vendedor. Márcala en Admin → Empresas para poder comprarle" });
         var destino = await _context.Direcciones.Include(d => d.Empresa)
             .FirstOrDefaultAsync(d => d.Id == dto.IdDireccionDestino && d.Activo);
         if (destino == null || !EsInterna(destino.Empresa))
@@ -545,7 +545,7 @@ public class ResguardoController : ControllerBase
         {
             Empresa = empresa.Nombre,
             empresa.Tipo,
-            empresa.EsProveedor,
+            empresa.EsVendedor,
             Movimientos = filas.OrderByDescending(f => f.FechaRegistro).ThenByDescending(f => f.Registro).ToList()
         });
     }

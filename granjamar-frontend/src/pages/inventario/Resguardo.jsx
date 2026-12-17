@@ -109,7 +109,7 @@ export default function InventarioResguardo() {
                 Salida a Conpaq
               </button>
             )}
-            {empresa?.esProveedor && puede('compras', 'crear') && (
+            {empresa?.esVendedor && puede('compras', 'crear') && (
               <button className="gm-pill" onClick={() => navigate(`/inventario/resguardo/${empresaId}/compra`)}>
                 Compra de producto
               </button>

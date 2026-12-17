@@ -41,8 +41,8 @@ const CLASE = {
 // Bitácora de una empresa de resguardo (BBR): todas las salidas a Conpaq, entradas y compras de producto, con sus datos
 // de cita y transporte. Cada movimiento se descarga en el formato de "Solicitud de citas" y la bitácora completa (con
 // los filtros que estén puestos) en PDF o Excel con ese mismo formato.
-// proveedor: solo las compras que se le hicieron a un proveedor (sea o no de resguardo).
-export default function ResguardoBitacora({ proveedor = false }) {
+// vendedor: solo las compras que se le hicieron a un vendedor (sea o no de resguardo).
+export default function ResguardoBitacora({ vendedor = false }) {
   const { IdEmpresa } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -53,7 +53,7 @@ export default function ResguardoBitacora({ proveedor = false }) {
   const [datos, setDatos] = useState(null)
   const [formato, setFormato] = useState({ cliente: '', autoriza: '' })
   const [cargando, setCargando] = useState(true)
-  const [filtros, setFiltros] = useState({ desde: '', hasta: '', tipo: proveedor ? 'Compra' : '' })
+  const [filtros, setFiltros] = useState({ desde: '', hasta: '', tipo: vendedor ? 'Compra' : '' })
   const [busqueda, setBusqueda] = useState('')
   const [verCancelados, setVerCancelados] = useState(false)
   const [detalle, setDetalle] = useState(null)
@@ -77,7 +77,7 @@ export default function ResguardoBitacora({ proveedor = false }) {
     getFormatoResguardo().then((r) => setFormato(r.data || {})).catch(() => {})
   }, [])
 
-  const empresa = datos?.empresa || (proveedor ? 'proveedor' : 'resguardo')
+  const empresa = datos?.empresa || (vendedor ? 'vendedor' : 'resguardo')
   const movimientos = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
     return (datos?.movimientos || []).filter((m) => {
@@ -150,7 +150,7 @@ export default function ResguardoBitacora({ proveedor = false }) {
           : ''
       const tipoTexto = TIPOS(empresa).find((t) => t.valor === filtros.tipo)?.texto
       const info = {
-        titulo: proveedor ? `COMPRAS A ${empresa.toUpperCase()}` : `BITÁCORA DE CITAS ${empresa.toUpperCase()}`,
+        titulo: vendedor ? `COMPRAS A ${empresa.toUpperCase()}` : `BITÁCORA DE CITAS ${empresa.toUpperCase()}`,
         cliente: formato.cliente,
         autoriza: formato.autoriza,
         fecha: fechaHoy(),
@@ -193,17 +193,17 @@ export default function ResguardoBitacora({ proveedor = false }) {
   return (
     <Layout>
       <PageHeader
-        titulo={proveedor ? `Compras a ${empresa}` : `Bitácora de ${empresa}`}
-        subtitulo={proveedor ? 'Producto que se le ha comprado' : 'Salidas a Conpaq, entradas y compras de producto'}
+        titulo={vendedor ? `Compras a ${empresa}` : `Bitácora de ${empresa}`}
+        subtitulo={vendedor ? 'Producto que se le ha comprado' : 'Salidas a Conpaq, entradas y compras de producto'}
       />
       <div className="px-6 md:px-10">
-        {proveedor && datos && (
+        {vendedor && datos && (
           <div className="mb-4 flex justify-end">
-            {!datos.esProveedor ? (
-              <span className="text-sm text-gray-500">Ya no es proveedor: solo se conserva su historial.</span>
+            {!datos.esVendedor ? (
+              <span className="text-sm text-gray-500">Ya no es vendedor: solo se conserva su historial.</span>
             ) : (
               puede('compras', 'crear') && (
-                <AgregarBoton onClick={() => navigate(`/inventario/proveedores/${IdEmpresa}/compra`)}>Compra</AgregarBoton>
+                <AgregarBoton onClick={() => navigate(`/inventario/vendedores/${IdEmpresa}/compra`)}>Compra</AgregarBoton>
               )
             )}
           </div>
@@ -248,7 +248,7 @@ export default function ResguardoBitacora({ proveedor = false }) {
               }}
             />
           </label>
-          {!proveedor && <label className="flex flex-col text-sm font-semibold text-teal">
+          {!vendedor && <label className="flex flex-col text-sm font-semibold text-teal">
             Tipo
             <select
               className="gm-input mt-1 w-52"
@@ -371,7 +371,7 @@ export default function ResguardoBitacora({ proveedor = false }) {
                   {movimientos.length === 0 && (
                     <tr>
                       <td colSpan={10} className="!py-12 text-center text-gray-400">
-                        Sin movimientos {filtros.desde || filtros.hasta || (filtros.tipo && !proveedor) || busqueda ? 'con esos filtros' : 'registrados'}
+                        Sin movimientos {filtros.desde || filtros.hasta || (filtros.tipo && !vendedor) || busqueda ? 'con esos filtros' : 'registrados'}
                       </td>
                     </tr>
                   )}
@@ -383,8 +383,8 @@ export default function ResguardoBitacora({ proveedor = false }) {
         )}
 
         <div className="mt-8">
-          <button className="gm-btn-guardar" onClick={() => navigate(proveedor ? '/inventario/proveedores' : `/inventario/resguardo/${IdEmpresa}`)}>
-            ← Regresar a {proveedor ? 'Proveedores' : empresa}
+          <button className="gm-btn-guardar" onClick={() => navigate(vendedor ? '/inventario/vendedores' : `/inventario/resguardo/${IdEmpresa}`)}>
+            ← Regresar a {vendedor ? 'Vendedores' : empresa}
           </button>
         </div>
       </div>

@@ -35,7 +35,7 @@ public async Task<IActionResult> GetTodos() =>
             Rfc = e.Rfc,
             UrlLogo = e.UrlLogo,
             Tipo = e.Tipo,
-            EsProveedor = e.EsProveedor
+            EsVendedor = e.EsVendedor
         })
         .ToListAsync());
 
@@ -45,7 +45,7 @@ public async Task<IActionResult> GetTodos() =>
         var item = await _context.Empresas
             .FirstOrDefaultAsync(e => e.Id == id && e.Activo);
         if (item == null) return NotFound();
-        return Ok(new EmpresaDto { Id = item.Id, Nombre = item.Nombre, Rfc = item.Rfc, UrlLogo = item.UrlLogo, Tipo = item.Tipo, EsProveedor = item.EsProveedor });
+        return Ok(new EmpresaDto { Id = item.Id, Nombre = item.Nombre, Rfc = item.Rfc, UrlLogo = item.UrlLogo, Tipo = item.Tipo, EsVendedor = item.EsVendedor });
     }
 
     [HttpPost]
@@ -66,7 +66,7 @@ public async Task<IActionResult> GetTodos() =>
             Rfc = dto.Rfc,
             UrlLogo = dto.UrlLogo,
             Tipo = dto.Tipo,
-            EsProveedor = dto.EsProveedor ?? false
+            EsVendedor = dto.EsVendedor ?? false
         };
         _context.Empresas.Add(item);
         await _context.SaveChangesAsync();
@@ -78,13 +78,13 @@ public async Task<IActionResult> GetTodos() =>
             item.Rfc,
             item.UrlLogo,
             item.Tipo,
-            item.EsProveedor
+            item.EsVendedor
         }, this.IdUsuarioActual());
         await GuardarDireccionesAsync(item.Id, dto.Direcciones);
         await tx.CommitAsync();
 
         return CreatedAtAction(nameof(GetPorId), new { id = item.Id },
-            new EmpresaDto { Id = item.Id, Nombre = item.Nombre, Rfc = item.Rfc, Tipo = item.Tipo, EsProveedor = item.EsProveedor });
+            new EmpresaDto { Id = item.Id, Nombre = item.Nombre, Rfc = item.Rfc, Tipo = item.Tipo, EsVendedor = item.EsVendedor });
     }
 
     [HttpPut("{id}")]
@@ -102,13 +102,13 @@ public async Task<IActionResult> GetTodos() =>
         if (errorDirecciones != null) return errorDirecciones;
 
         await using var tx = await _context.Database.BeginTransactionAsync();
-        var datosAnteriores = new { item.Nombre, item.Rfc, item.UrlLogo, item.Tipo, item.EsProveedor };
+        var datosAnteriores = new { item.Nombre, item.Rfc, item.UrlLogo, item.Tipo, item.EsVendedor };
 
         item.Nombre = nombre;
         item.Rfc = dto.Rfc;
         item.UrlLogo = dto.UrlLogo;
         item.Tipo = dto.Tipo;
-        item.EsProveedor = dto.EsProveedor ?? item.EsProveedor;
+        item.EsVendedor = dto.EsVendedor ?? item.EsVendedor;
         await _context.SaveChangesAsync();
 
         await _auditoria.RegistrarAsync("empresas", id.ToString(), "MODIFICAR", datosAnteriores, new
@@ -117,7 +117,7 @@ public async Task<IActionResult> GetTodos() =>
             item.Rfc,
             item.UrlLogo,
             item.Tipo,
-            item.EsProveedor
+            item.EsVendedor
         }, this.IdUsuarioActual());
         await GuardarDireccionesAsync(id, dto.Direcciones);
         await tx.CommitAsync();

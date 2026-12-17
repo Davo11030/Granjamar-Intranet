@@ -53,8 +53,8 @@ const TEXTOS = {
   },
 }
 
-// proveedor: la compra se abrió desde Inventario → Proveedores y regresa ahí (la empresa puede no ser de resguardo).
-export default function ResguardoMovimiento({ modo, proveedor = false }) {
+// vendedor: la compra se abrió desde Inventario → Vendedores y regresa ahí (la empresa puede no ser de resguardo).
+export default function ResguardoMovimiento({ modo, vendedor = false }) {
   const { IdEmpresa } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
@@ -98,7 +98,7 @@ export default function ResguardoMovimiento({ modo, proveedor = false }) {
       .catch(() => {})
   }, [IdEmpresa, esCompra])
 
-  const nombre = empresa?.nombre || (proveedor ? 'proveedor' : 'resguardo')
+  const nombre = empresa?.nombre || (vendedor ? 'vendedor' : 'resguardo')
   const textos = TEXTOS[modo]
   const idsInternas = useMemo(() => new Set(empresas.filter(esInterna).map((e) => String(e.id))), [empresas])
 
@@ -224,7 +224,7 @@ export default function ResguardoMovimiento({ modo, proveedor = false }) {
             ? `Salida registrada (folio ${data.id}): ${kg(totales.kilos)} kg de ${nombre} a Conpaq`
             : `Entrada registrada (folio ${data.id}): ${kg(totales.kilos)} kg a ${nombre}`,
       )
-      navigate(proveedor ? `/inventario/proveedores/${IdEmpresa}` : `/inventario/resguardo/${IdEmpresa}/bitacora`, { state: { nuevo: data.id } })
+      navigate(vendedor ? `/inventario/vendedores/${IdEmpresa}` : `/inventario/resguardo/${IdEmpresa}/bitacora`, { state: { nuevo: data.id } })
     } catch (e) {
       toast.error(e.response?.data?.mensaje || 'No se pudo guardar')
     } finally {

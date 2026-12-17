@@ -24,7 +24,7 @@ export default function Inventario() {
     ...empresas
       .filter((e) => e.tipo?.toLowerCase() === 'resguardo')
       .map((e) => ({ label: e.nombre, path: `/inventario/resguardo/${e.id}` })),
-    { label: 'Proveedores', path: '/inventario/proveedores' },
+    { label: 'Vendedores', path: '/inventario/vendedores' },
     { label: 'Pedimentos', path: '/pedimentos', permiso: [['documentos', 'ver']] },
     { label: 'Otros', path: '/otros', permiso: [['productos', 'ver'], ['catalogos', 'ver'], ['direcciones', 'ver']] },
   ].filter((op) => !op.permiso || puedeAlguno(op.permiso))
