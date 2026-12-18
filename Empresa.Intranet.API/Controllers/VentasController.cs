@@ -696,22 +696,39 @@ public class VentasController : ControllerBase
         return null;
     }
 
-    // El precio lo manda la pantalla, así que aquí se compara con el del kardex: el precio final por kilo (con el descuento
-    // del renglón y el general) no puede quedar abajo del precio del kardex menos el descuento máximo permitido
-    // (Ventas:DescuentoMaximo en appsettings, 50 % si no se configura). El administrador no tiene tope.
-    private async Task<string?> ValidarPreciosAsync(CrearVentaDto dto)
+    // El precio lo manda la pantalla, así que aquí se compara con el de la sucursal: el de la locación de donde sale el
+    // producto o, si esa sucursal no tiene, el precio general del kardex. Sin ninguno de los dos el producto no se puede
+    // vender (ni el administrador): primero hay que ponerle precio en Administración › Precios. Al corregir una venta,
+    // los productos que ya traía no se bloquean aunque hoy no tengan precio.
+    // Además, el precio final por kilo (con el descuento del renglón y el general) no puede quedar abajo de ese precio
+    // menos el descuento máximo permitido (Ventas:DescuentoMaximo en appsettings, 50 % si no se configura). El
+    // administrador no tiene tope de descuento.
+    private async Task<string?> ValidarPreciosAsync(CrearVentaDto dto, ISet<string>? yaEnLaVenta = null)
     {
-        if (this.EsAdminActual()) return null;
-        var tope = Math.Clamp(_config.GetValue<decimal?>("Ventas:DescuentoMaximo") ?? 50m, 0m, 100m);
         var ids = dto.Detalles.Select(d => d.IdExistencia).Distinct().ToList();
-        var precios = await _context.Existencias.Where(e => ids.Contains(e.Id))
-            .Select(e => new { e.Id, e.CodigoProducto, e.Producto.PrecioKilo })
+        var productos = await _context.Existencias.Where(e => ids.Contains(e.Id))
+            .Select(e => new
+            {
+                e.Id,
+                e.CodigoProducto,
+                General = e.Producto.PrecioKilo,
+                PorSucursal = e.Producto.PreciosSucursal.Select(x => new { x.IdDireccion, x.PrecioKilo }).ToList()
+            })
             .ToDictionaryAsync(e => e.Id);
+        var esAdmin = this.EsAdminActual();
+        var tope = Math.Clamp(_config.GetValue<decimal?>("Ventas:DescuentoMaximo") ?? 50m, 0m, 100m);
         var factorGeneral = 1 - (dto.Descuento ?? 0) / 100m;
         foreach (var d in dto.Detalles)
         {
-            if (!precios.TryGetValue(d.IdExistencia, out var p) || p.PrecioKilo <= 0) continue;
-            var minimo = Math.Round(p.PrecioKilo * (1 - tope / 100m), 2);
+            if (!productos.TryGetValue(d.IdExistencia, out var p)) continue; // lo rechaza ValidarReferenciasAsync
+            var precio = p.PorSucursal.FirstOrDefault(x => x.IdDireccion == d.IdDireccion)?.PrecioKilo ?? p.General;
+            if (precio is null or <= 0)
+            {
+                if (yaEnLaVenta != null && yaEnLaVenta.Contains(p.CodigoProducto)) continue;
+                return $"{p.CodigoProducto} no tiene precio en esta sucursal. Pide al administrador que lo ponga en Administración › Precios.";
+            }
+            if (esAdmin) continue;
+            var minimo = Math.Round(precio.Value * (1 - tope / 100m), 2);
             var final = Math.Round(d.PrecioKilo!.Value * factorGeneral, 2);
             if (final + 0.01m < minimo)
                 return $"El precio de {p.CodigoProducto} (${final:N2}/kg con descuentos) es menor al permitido (${minimo:N2}/kg, {tope:0.#} % de descuento máximo). Pide a un administrador que registre la venta.";
@@ -834,9 +851,13 @@ public class VentasController : ControllerBase
     [HttpPut("{id}")]
     public async Task<IActionResult> Actualizar(uint id, [FromBody] CrearVentaDto dto)
     {
+        // Productos que la venta ya traía: al corregirla no se bloquean aunque hoy no tengan precio.
+        var yaEnLaVenta = (await _context.Ventas.Where(v => v.Id == id)
+                .SelectMany(v => v.HistorialMovimiento!.DetallesMovimiento.Select(d => d.Existencia != null ? d.Existencia.CodigoProducto : d.CodigoProducto))
+                .ToListAsync()).Where(c => c != null).Select(c => c!).ToHashSet();
         if (!await _permisoService.TienePermisoAsync(this.IdUsuarioActual(), "ventas", "editar"))
             return this.SinPermiso();
-        var errorDetalles = ValidarDetallesVenta(dto) ?? await ValidarPreciosAsync(dto);
+        var errorDetalles = ValidarDetallesVenta(dto) ?? await ValidarPreciosAsync(dto, yaEnLaVenta);
         if (errorDetalles != null) return BadRequest(new { mensaje = errorDetalles });
         var locaciones = await LocacionesUsuarioAsync();
         var formaPago = dto.IdFormaPago != null ? (await _context.FormasPago.FindAsync(dto.IdFormaPago))?.Nombre : null;

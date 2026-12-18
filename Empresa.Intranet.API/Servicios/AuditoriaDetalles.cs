@@ -27,7 +27,7 @@ public static class AuditoriaDetalles
         var linea = new Dictionary<string, object?>
         {
             ["Producto"] = codigo,
-            ["Descripcion"] = producto?.Especie?.Nombre ?? codigo,
+            ["Descripcion"] = producto?.Nombre ?? producto?.Especie?.Nombre ?? codigo,
         };
         if (existencia?.Lote != null) linea["Lote"] = existencia.Lote;
         var bodega = await BodegaAsync(context, d.IdDireccion);

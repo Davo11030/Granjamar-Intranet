@@ -79,7 +79,7 @@ public class AuditoriaController : ControllerBase
             : await _context.ProduccionInventario.AsNoTracking().Where(l => l.Activo && dias.Contains(l.Fecha)).OrderBy(l => l.Orden).ToListAsync();
         var codigos = reportes.Select(f => f.CodigoProducto).Concat(lineas.Select(l => l.CodigoProducto)).Distinct().ToList();
         var nombres = codigos.Count == 0 ? new Dictionary<string, string>()
-            : await _context.Productos.AsNoTracking().Where(p => codigos.Contains(p.Codigo)).Select(p => new { p.Codigo, Nombre = p.Especie.Nombre })
+            : await _context.Productos.AsNoTracking().Where(p => codigos.Contains(p.Codigo)).Select(p => new { p.Codigo, Nombre = p.Nombre ?? p.Especie.Nombre })
                 .ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
 
         string? Completar(string? json, string tabla, string idRegistro)

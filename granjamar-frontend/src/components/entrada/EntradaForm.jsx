@@ -21,6 +21,7 @@ import {
 } from '../../api/documentos'
 import { avisar } from '../../utils/avisoCarga'
 import BuscadorProducto from '../BuscadorProducto'
+import { nombreProducto } from '../../utils/producto'
 
 const FILA = {
   codigoProducto: '', articulo: '', cantidad: '', costo: '', lote: '',
@@ -186,7 +187,7 @@ export default function EntradaForm({ modo, idEditar }) {
   const setFila = (i, c) => setFilas((p) => p.map((f, idx) => (idx === i ? { ...f, ...c } : f)))
   const elegirProducto = (i, codigo) => {
     const p = productos.find((x) => x.codigo === codigo)
-    setFila(i, { codigoProducto: codigo, articulo: p?.especie || '' })
+    setFila(i, { codigoProducto: codigo, articulo: p ? nombreProducto(p) : '' })
   }
 
   const totalKg = useMemo(() => filas.reduce((s, f) => s + Number(f.cantidad || 0), 0), [filas])

@@ -11,6 +11,7 @@ import usePaginacion from '../../hooks/usePaginacion'
 import { getUbicacionesPorEmpresa, getProductos } from '../../api/inventario'
 import { getEmpresas } from '../../api/destinos'
 import { avisar } from '../../utils/avisoCarga'
+import { nombreProducto } from '../../utils/producto'
 
 const kg = (n) =>
   Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -59,7 +60,7 @@ export default function InventarioResguardo() {
       const costoU = Number(p.precioKilo) || 0
       return {
         ...d,
-        descripcion: [p.especie, p.marca].filter(Boolean).join(' ') || d.codigoProducto,
+        descripcion: nombreProducto(p, d.codigoProducto),
         cajas: pesoCaja > 0 ? Math.round(d.cantidadKilos / pesoCaja) : null,
         costoUnitario: costoU || null,
         valorTotal: costoU ? costoU * d.cantidadKilos : null,

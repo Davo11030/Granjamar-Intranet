@@ -81,6 +81,7 @@ public class ResguardoController : ControllerBase
     private static string Descripcion(Producto? p, string codigo)
     {
         if (p == null) return codigo;
+        if (!string.IsNullOrWhiteSpace(p.Nombre)) return p.Nombre.Length > 200 ? p.Nombre[..200] : p.Nombre;
         var partes = new[] { p.Especie?.Nombre, p.Talla?.Descripcion, p.Marca?.Nombre }
             .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim());
         var texto = string.Join(" ", partes);

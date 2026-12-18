@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import Autocompletar, { normalizar } from './Autocompletar'
+import { nombreProducto } from '../utils/producto'
 
 const MAX = 8
 
-// Lo que se busca de cada producto: código, especie, talla y marca.
-const textoDe = (p) => normalizar([p.codigo, p.especie, p.talla, p.marca].filter(Boolean).join(' '))
+// Lo que se busca de cada producto: código y su nombre completo (especie, presentación, marca, talla y peso).
+const textoDe = (p) => normalizar([p.codigo, nombreProducto(p), p.especie, p.talla, p.marca].filter(Boolean).join(' '))
 
 // Elige un producto escribiendo: conforme se teclea sale una lista corta con los que coinciden (por código, especie,
 // talla o marca; varias palabras se buscan todas). Reemplaza al desplegable de códigos. Si se sale del campo sin elegir,
@@ -46,7 +47,7 @@ export default function BuscadorProducto({ productos, value, onChange, disabled,
         <>
           <span className="font-semibold">{p.codigo}</span>
           <span className="ml-2 text-xs text-gray-500">
-            {[p.especie, p.talla, p.marca].filter(Boolean).join(' · ')}
+            {nombreProducto(p)}
           </span>
         </>
       )}

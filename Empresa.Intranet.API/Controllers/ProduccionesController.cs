@@ -83,7 +83,7 @@ public class ProduccionesController : ControllerBase
             {
                 f.Orden,
                 Codigo = f.CodigoProducto,
-                Articulo = f.Producto.Especie.Nombre,
+                Articulo = (f.Producto.Nombre ?? f.Producto.Especie.Nombre),
                 f.Etapa,
                 f.Kilos,
                 f.Uso,
@@ -110,7 +110,7 @@ public class ProduccionesController : ControllerBase
         var enProceso = await _prod.EnProcesoAsync(dia);
         var codigos = desbloqueado.Keys.Concat(enProceso.Keys).Distinct().ToList();
         var articulos = await _context.Productos.AsNoTracking().Where(p => codigos.Contains(p.Codigo))
-            .Select(p => new { p.Codigo, Nombre = p.Especie.Nombre }).ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
+            .Select(p => new { p.Codigo, Nombre = p.Nombre ?? p.Especie.Nombre }).ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
         return Ok(new
         {
             Desbloqueado = desbloqueado.Select(kv => new { Codigo = kv.Key, Articulo = articulos.GetValueOrDefault(kv.Key, ""), Kilos = kv.Value }),
@@ -132,7 +132,7 @@ public class ProduccionesController : ControllerBase
         var lista = filas.OrderBy(f => f.Orden).ToList();
         var codigos = lista.Select(f => f.CodigoProducto).Distinct().ToList();
         var nombres = await _context.Productos.AsNoTracking().Where(p => codigos.Contains(p.Codigo))
-            .Select(p => new { p.Codigo, Nombre = p.Especie.Nombre }).ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
+            .Select(p => new { p.Codigo, Nombre = p.Nombre ?? p.Especie.Nombre }).ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
         return lista.Select(f =>
         {
             var d = new Dictionary<string, object?>

@@ -1,5 +1,6 @@
 using Empresa.Intranet.API.Extensiones;
 using Empresa.Intranet.API.Filtros;
+using Empresa.Intranet.API.Servicios;
 using Empresa.Intranet.Application.DTOs;
 using Empresa.Intranet.Domain.Entities;
 using Empresa.Intranet.Infrastructure.Persistence;
@@ -33,7 +34,7 @@ public class EspeciesController : ControllerBase
                 e.Id,
                 e.Nombre,
                 e.CodigoClaveSat,
-                DescripcionClaveSat = e.ClaveSat.Nombre,
+                DescripcionClaveSat = e.ClaveSat != null ? e.ClaveSat.Nombre : null,
                 EnUso = e.Productos.Count()
             })
             .ToListAsync());
@@ -45,7 +46,7 @@ public class EspeciesController : ControllerBase
             .Include(e => e.ClaveSat)
             .FirstOrDefaultAsync(e => e.Id == id);
         if (item == null) return NotFound();
-        return Ok(new { item.Id, item.Nombre, item.CodigoClaveSat, DescripcionClaveSat = item.ClaveSat.Nombre });
+        return Ok(new { item.Id, item.Nombre, item.CodigoClaveSat, DescripcionClaveSat = item.ClaveSat?.Nombre });
     }
 
     [RequierePermiso("catalogos", "crear")]
@@ -79,6 +80,7 @@ public class EspeciesController : ControllerBase
         item.Nombre = nombre;
         item.CodigoClaveSat = codigo;
         await _context.SaveChangesAsync();
+        await NombreProducto.RecalcularAsync(_context, await _context.Productos.Where(p => p.IdEspecie == id).Select(p => p.Codigo).ToListAsync());
 
         await _auditoria.RegistrarAsync("especie", id.ToString(), "MODIFICAR", antes,
             new { item.Id, item.Nombre, item.CodigoClaveSat }, this.IdUsuarioActual());
@@ -109,13 +111,14 @@ public class EspeciesController : ControllerBase
         return NoContent();
     }
 
-    private async Task<(string Nombre, string Codigo, string? Error)> Validar(CrearEspecieDto dto, int? idActual)
+    // La clave SAT es opcional: se puede capturar después (la pantalla marca las especies que no la tienen).
+    private async Task<(string Nombre, string? Codigo, string? Error)> Validar(CrearEspecieDto dto, int? idActual)
     {
         var nombre = (dto.Nombre ?? "").Trim();
-        var codigo = (dto.CodigoClaveSat ?? "").Trim();
+        var codigo = string.IsNullOrWhiteSpace(dto.CodigoClaveSat) ? null : dto.CodigoClaveSat.Trim();
         if (nombre == "") return (nombre, codigo, "El nombre de la especie es obligatorio");
-        if (codigo == "") return (nombre, codigo, "Selecciona la clave SAT");
-        if (!await _context.ClavesSat.AnyAsync(c => c.Codigo == codigo))
+        if (nombre.Length > 100) return (nombre, codigo, "El nombre de la especie no puede pasar de 100 letras");
+        if (codigo != null && !await _context.ClavesSat.AnyAsync(c => c.Codigo == codigo))
             return (nombre, codigo, "No existe esa clave SAT");
         if (await _context.Especies.AnyAsync(e => e.Id != idActual && e.Nombre == nombre))
             return (nombre, codigo, $"Ya existe una especie \"{nombre}\"");

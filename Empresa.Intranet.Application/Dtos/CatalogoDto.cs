@@ -13,7 +13,7 @@ public class CrearCatalogoDto
 public class CrearEspecieDto
 {
     public string Nombre { get; set; } = null!;
-    public string CodigoClaveSat { get; set; } = null!;
+    public string? CodigoClaveSat { get; set; }
 }
 public class CrearClaveSatDto
 {

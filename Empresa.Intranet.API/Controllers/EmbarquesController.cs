@@ -181,7 +181,7 @@ public class EmbarquesController : ControllerBase
             d.IdExistencia,
             d.IdDireccion,
             CodigoProducto = d.Existencia.CodigoProducto,
-            Nombre = d.Existencia.Producto.Especie.Nombre,
+            Nombre = (d.Existencia.Producto.Nombre ?? d.Existencia.Producto.Especie.Nombre),
             PesoCaja = d.Existencia.Producto.PesoCaja != null ? d.Existencia.Producto.PesoCaja.Peso : 0,
             Lote = d.Existencia.Lote,
             d.NumTarimas,
@@ -920,7 +920,7 @@ public class EmbarquesController : ControllerBase
             if (docs.Count == 0) Falta($"Pedimento o factura de {g.Key}");
             foreach (var d in docs) Anexar(d);
 
-            renglones.Add((g.Key, (p?.Especie.Nombre ?? g.Key).ToUpperInvariant(), kilos, precio, Redondear(kilos * precio), clave, descSat,
+            renglones.Add((g.Key, (p?.Nombre ?? p?.Especie.Nombre ?? g.Key).ToUpperInvariant(), kilos, precio, Redondear(kilos * precio), clave, descSat,
                 docs.Select(d => Referencia(d.DocumentoTipo.Nombre, d.Numero)).ToList()));
         }
 

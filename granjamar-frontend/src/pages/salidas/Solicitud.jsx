@@ -12,6 +12,7 @@ import { getProductos, getUbicaciones } from '../../api/inventario'
 import { nombreLote } from '../../utils/ubicaciones'
 import { avisar } from '../../utils/avisoCarga'
 import { kilosSueltos } from '../../utils/stock'
+import { nombreProducto } from '../../utils/producto'
 
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 // En la Solicitud un lote se elige UNA sola vez: un mismo nombre de lote puede haber ingresado
@@ -196,7 +197,7 @@ export default function Solicitud() {
                 clave,
                 codigo: d.codigoProducto,
                 idDireccion: d.idDireccion,
-                nombre: producto?.especie || '',
+                nombre: producto ? nombreProducto(producto) : '',
                 pesoCaja: Number(producto?.pesoCaja) || 0,
                 kilosPedidos: (prev?.kilosPedidos || 0) + Number(d.kilos || 0),
               })
