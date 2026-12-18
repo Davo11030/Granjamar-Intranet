@@ -4,6 +4,7 @@ import PageHeader from '../../components/PageHeader'
 import Buscador from '../../components/Buscador'
 import Paginacion from '../../components/Paginacion'
 import Cargando from '../../components/Cargando'
+import Modal from '../../components/Modal'
 import { useToast } from '../../context/ToastContext'
 import usePaginacion from '../../hooks/usePaginacion'
 import { getPrecios, guardarPrecios } from '../../api/precios'
@@ -25,6 +26,9 @@ export default function Precios() {
   const [soloSinPrecio, setSoloSinPrecio] = useState(false)
   const [cambios, setCambios] = useState({}) // clave → texto escrito
   const [guardando, setGuardando] = useState(false)
+  // Se captura una sucursal a la vez (son muchas para verlas todas juntas).
+  const [idSucursal, setIdSucursal] = useState(() => Number(localStorage.getItem('precios.sucursal')) || null)
+  const [copiar, setCopiar] = useState(null) // { origen, soloVacios } del cuadro "Copiar de otra sucursal"
   const archivo = useRef(null)
 
   const cargar = () =>
@@ -32,6 +36,9 @@ export default function Precios() {
       .then((r) => {
         setDatos(r.data)
         setErrorCarga(false)
+        setIdSucursal((actual) =>
+          r.data.locaciones.some((l) => l.id === actual) ? actual : (r.data.locaciones[0]?.id ?? null),
+        )
       })
       .catch(avisar('No se pudieron cargar los precios', () => setErrorCarga(true)))
       .finally(() => setCargando(false))
@@ -54,10 +61,35 @@ export default function Precios() {
     })
   }
 
-  // Sin precio en alguna sucursal (ni general): ahí no se puede vender.
-  const faltaPrecio = (p) => {
-    const general = Number(valor(p, null)) > 0
-    return datos.locaciones.some((l) => !general && !(Number(valor(p, l.id)) > 0))
+  const sucursal = datos.locaciones.find((l) => l.id === idSucursal) || null
+  const elegirSucursal = (id) => {
+    setIdSucursal(id)
+    localStorage.setItem('precios.sucursal', String(id))
+    setPagina(1)
+  }
+
+  // Sin precio en la sucursal elegida (ni general): ahí no se puede vender.
+  const faltaPrecio = (p) =>
+    !(Number(valor(p, null)) > 0) && (sucursal == null || !(Number(valor(p, sucursal.id)) > 0))
+
+  // Copia a la sucursal elegida los precios de otra (como cambios sin guardar, para revisarlos antes).
+  const aplicarCopia = () => {
+    const { origen, soloVacios } = copiar
+    let n = 0
+    setCambios((prev) => {
+      const sig = { ...prev }
+      for (const p of datos.productos) {
+        const desde = valor(p, origen)
+        if (!(Number(desde) > 0)) continue
+        if (soloVacios && Number(valor(p, sucursal.id)) > 0) continue
+        if (desde === aTexto(original(p, sucursal.id))) delete sig[clave(p.codigo, sucursal.id)]
+        else sig[clave(p.codigo, sucursal.id)] = desde
+        n++
+      }
+      return sig
+    })
+    setCopiar(null)
+    toast.exito(`${n} precio(s) copiados. Revisa y da Guardar cambios.`)
   }
 
   const filtrados = useMemo(() => {
@@ -68,9 +100,9 @@ export default function Precios() {
         palabras.every((w) => normalizar(`${p.codigo} ${p.nombre}`).includes(w)) && (!soloSinPrecio || faltaPrecio(p)),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datos, busqueda, soloSinPrecio, cambios])
+  }, [datos, busqueda, soloSinPrecio, cambios, idSucursal])
   const { datosPaginados, pagina, setPagina, total, porPagina } = usePaginacion(filtrados, 50)
-  const sinPrecio = useMemo(() => datos.productos.filter(faltaPrecio).length, [datos, cambios]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sinPrecio = useMemo(() => datos.productos.filter(faltaPrecio).length, [datos, cambios, idSucursal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pendientes = Object.keys(cambios).length
 
@@ -103,7 +135,8 @@ export default function Precios() {
     )
 
   // Excel: Código | Producto | General | una columna por sucursal. Se descarga, se llena y se vuelve a subir.
-  const descargarExcel = async () => {
+  const descargarExcel = async (todas = false) => {
+    const sucursales = todas ? datos.locaciones : datos.locaciones.filter((l) => l.id === sucursal?.id)
     const { default: ExcelJS } = await import('exceljs')
     const libro = new ExcelJS.Workbook()
     const hoja = libro.addWorksheet('Precios')
@@ -111,21 +144,21 @@ export default function Precios() {
       { header: 'Código', key: 'codigo', width: 12 },
       { header: 'Producto', key: 'nombre', width: 50 },
       { header: 'General', key: 'general', width: 12 },
-      ...datos.locaciones.map((l) => ({ header: l.nombre, key: `s${l.id}`, width: 16 })),
+      ...sucursales.map((l) => ({ header: l.nombre, key: `s${l.id}`, width: 16 })),
     ]
     for (const p of datos.productos) {
       const fila = { codigo: p.codigo, nombre: p.nombre, general: Number(valor(p, null)) || null }
-      for (const l of datos.locaciones) fila[`s${l.id}`] = Number(valor(p, l.id)) || null
+      for (const l of sucursales) fila[`s${l.id}`] = Number(valor(p, l.id)) || null
       hoja.addRow(fila)
     }
     hoja.getRow(1).font = { bold: true }
     hoja.views = [{ state: 'frozen', ySplit: 1, xSplit: 2 }]
-    for (let c = 3; c <= 2 + 1 + datos.locaciones.length; c++) hoja.getColumn(c).numFmt = '#,##0.00'
+    for (let c = 3; c <= 2 + 1 + sucursales.length; c++) hoja.getColumn(c).numFmt = '#,##0.00'
     const buffer = await libro.xlsx.writeBuffer()
     const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = 'precios-por-sucursal.xlsx'
+    a.download = todas || !sucursal ? 'precios-todas-las-sucursales.xlsx' : `precios-${sucursal.nombre}.xlsx`
     document.body.appendChild(a)
     a.click()
     a.remove()
@@ -186,11 +219,28 @@ export default function Precios() {
       <PageHeader titulo="Precios por sucursal" />
       <div className="px-6 md:px-10">
         <p className="mb-4 text-sm text-gray-600">
-          En la venta manda el precio de la sucursal; si está vacío se usa el general. Un producto sin ninguno de los dos no se
-          puede vender en esa sucursal. Deja la celda vacía para quitar un precio.
+          Elige la sucursal y captura sus precios. En la venta manda el precio de la sucursal; si está vacío se usa el general.
+          Un producto sin ninguno de los dos no se puede vender en esa sucursal. Deja la celda vacía para quitar un precio.
         </p>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
+            {datos.locaciones.length > 0 && (
+              <label className="flex items-center gap-2 text-sm font-semibold text-teal">
+                Sucursal
+                <select
+                  className="gm-input !w-auto"
+                  aria-label="Sucursal"
+                  value={sucursal?.id ?? ''}
+                  onChange={(e) => elegirSucursal(Number(e.target.value))}
+                >
+                  {datos.locaciones.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <Buscador
               valor={busqueda}
               onChange={(v) => {
@@ -214,9 +264,19 @@ export default function Precios() {
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button className="gm-pill" onClick={descargarExcel} disabled={cargando || datos.productos.length === 0}>
+            {datos.locaciones.length > 1 && sucursal && (
+              <button className="gm-pill" onClick={() => setCopiar({ origen: datos.locaciones.find((l) => l.id !== sucursal.id).id, soloVacios: true })}>
+                Copiar de otra sucursal
+              </button>
+            )}
+            <button className="gm-pill" onClick={() => descargarExcel(false)} disabled={cargando || datos.productos.length === 0}>
               Descargar Excel
             </button>
+            {datos.locaciones.length > 1 && (
+              <button className="gm-pill" onClick={() => descargarExcel(true)} disabled={cargando || datos.productos.length === 0}>
+                Excel de todas
+              </button>
+            )}
             <button className="gm-pill" onClick={() => archivo.current?.click()} disabled={cargando || guardando}>
               Subir Excel
             </button>
@@ -245,11 +305,7 @@ export default function Precios() {
                     <th className="italic">Código</th>
                     <th>Producto</th>
                     <th className="text-right">General</th>
-                    {datos.locaciones.map((l) => (
-                      <th key={l.id} className="text-right">
-                        {l.nombre}
-                      </th>
-                    ))}
+                    {sucursal && <th className="text-right">{sucursal.nombre}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -257,7 +313,7 @@ export default function Precios() {
                     <tr key={p.codigo} className={faltaPrecio(p) ? 'bg-orange-50' : undefined}>
                       <td className="font-mono text-sm">{p.codigo}</td>
                       <td className="text-sm">{p.nombre}</td>
-                      {[null, ...datos.locaciones.map((l) => l.id)].map((idDireccion) => {
+                      {[null, ...(sucursal ? [sucursal.id] : [])].map((idDireccion) => {
                         const k = clave(p.codigo, idDireccion)
                         return (
                           <td key={k} className="text-right">
@@ -265,7 +321,7 @@ export default function Precios() {
                               type="number"
                               min="0"
                               step="0.01"
-                              aria-label={`Precio de ${p.codigo} ${idDireccion == null ? 'general' : `en sucursal ${idDireccion}`}`}
+                              aria-label={`Precio de ${p.codigo} ${idDireccion == null ? 'general' : `en ${sucursal.nombre}`}`}
                               placeholder={idDireccion == null ? '—' : Number(valor(p, null)) > 0 ? valor(p, null) : '—'}
                               className={`w-28 rounded border px-2 py-1 text-right text-sm ${
                                 k in cambios ? 'border-teal bg-teal/5 font-semibold' : 'border-gray-300'
@@ -280,7 +336,7 @@ export default function Precios() {
                   ))}
                   {filtrados.length === 0 && (
                     <tr>
-                      <td colSpan={3 + datos.locaciones.length} className="!py-12 text-center text-gray-400">
+                      <td colSpan={sucursal ? 4 : 3} className="!py-12 text-center text-gray-400">
                         {errorCarga
                           ? 'No se pudo cargar la información. Recarga la página para intentar de nuevo.'
                           : busqueda || soloSinPrecio
@@ -296,6 +352,47 @@ export default function Precios() {
           </>
         )}
       </div>
+
+      <Modal abierto={!!copiar} onCerrar={() => setCopiar(null)} titulo={`Copiar precios a ${sucursal?.nombre ?? ''}`}>
+        {copiar && (
+          <div className="space-y-4">
+            <label className="block">
+              <span className="text-sm font-semibold text-teal">Copiar desde</span>
+              <select
+                className="gm-input mt-1"
+                value={copiar.origen}
+                onChange={(e) => setCopiar({ ...copiar, origen: Number(e.target.value) })}
+              >
+                {datos.locaciones
+                  .filter((l) => l.id !== sucursal?.id)
+                  .map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.nombre}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-teal"
+                checked={copiar.soloVacios}
+                onChange={(e) => setCopiar({ ...copiar, soloVacios: e.target.checked })}
+              />
+              Solo los productos que todavía no tienen precio en {sucursal?.nombre}
+            </label>
+            <p className="text-xs text-gray-500">Los precios quedan como cambios sin guardar para que los revises antes de dar Guardar.</p>
+            <div className="flex justify-between">
+              <button className="gm-btn-cancelar" onClick={() => setCopiar(null)}>
+                Cancelar
+              </button>
+              <button className="gm-btn-guardar" onClick={aplicarCopia}>
+                Copiar
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </Layout>
   )
 }
