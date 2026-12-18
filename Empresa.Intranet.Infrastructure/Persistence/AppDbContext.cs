@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
     public DbSet<Presentacion> Presentaciones { get; set; }
     public DbSet<Producto> Productos { get; set; }
     public DbSet<Descripcion> Descripciones { get; set; }
+    public DbSet<PrecioSucursal> PreciosSucursal { get; set; }
     public DbSet<DocumentoTipo> DocumentosTipo { get; set; }
     public DbSet<Documento> Documentos { get; set; }
     public DbSet<Domain.Entities.Empresa> Empresas { get; set; }
@@ -141,6 +142,16 @@ public DbSet<UsuarioPermiso> UsuariosPermiso { get; set; }
             .Property(p => p.PorcentajeRendimiento).HasPrecision(18, 4);
         modelBuilder.Entity<Producto>()
             .Property(p => p.PrecioKilo).HasPrecision(10, 2);
+        modelBuilder.Entity<Producto>()
+            .Property(p => p.Nombre).HasMaxLength(300);
+        modelBuilder.Entity<PrecioSucursal>(e =>
+        {
+            e.ToTable("precio_sucursal");
+            e.HasKey(x => new { x.CodigoProducto, x.IdDireccion });
+            e.Property(x => x.PrecioKilo).HasPrecision(10, 2);
+            e.HasOne(x => x.Producto).WithMany(p => p.PreciosSucursal).HasForeignKey(x => x.CodigoProducto).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Direccion).WithMany().HasForeignKey(x => x.IdDireccion).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<UbicacionProducto>()
             .Property(u => u.CantidadKilos).HasPrecision(18, 3);
         modelBuilder.Entity<SolicitudDetalle>()
@@ -235,7 +246,8 @@ public DbSet<UsuarioPermiso> UsuariosPermiso { get; set; }
             .HasOne(e => e.ClaveSat)
             .WithMany(c => c.Especies)
             .HasForeignKey(e => e.CodigoClaveSat)
-            .HasPrincipalKey(c => c.Codigo);
+            .HasPrincipalKey(c => c.Codigo)
+            .IsRequired(false);
 
         modelBuilder.Entity<Producto>()
             .HasOne(p => p.Especie)

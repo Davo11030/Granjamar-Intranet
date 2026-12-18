@@ -32,6 +32,7 @@ import { desgloseCambio, sugerenciasEfectivo } from '../../utils/dinero'
 import { avisar } from '../../utils/avisoCarga'
 import BuscadorProducto from '../BuscadorProducto'
 import Autocompletar, { normalizar } from '../Autocompletar'
+import { nombreProducto, precioEnSucursal } from '../../utils/producto'
 
 const money = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
@@ -47,6 +48,7 @@ const FILA_VACIA = {
   codigo: '', descripcion: '', kilosCaja: 0, pesoVariado: false, porKilo: false, kilosSueltos: '', precioKilo: 0, desc: 0,
   cantCajas: 1, cantKilos: 0, precioCaja: 0, importe: 0, stockDisponible: 0,
   rendimiento: false, // de qué inventario sale: Conpaq o Rendimientos (nunca se mezclan en un renglón)
+  sinPrecio: false, // el producto no tiene precio en la sucursal (ni general): no se puede vender
 }
 
 const ENTREGAS = ['Mostrador', 'Rampa 1', 'Rampa 2', 'Rampa 3', 'Rampa 4 (puerta azul)']
@@ -192,6 +194,18 @@ export default function VentaForm({ modo, ventaEditar = null }) {
   const stockDe = (codigo, rendimiento = false) =>
     ubicacionesDe(codigo, rendimiento).reduce((s, u) => s + Number(u.cantidadKilos || 0), 0)
 
+  // Sucursal de la que sale el renglón: la locación del usuario si tiene una sola; si no, la del primer lote que se
+  // tomaría (el mismo orden que usa la venta para descontar).
+  const locacionDe = (codigo, rendimiento = false) => {
+    if (misLocaciones.length === 1) return misLocaciones[0].id
+    const ubs = ubicacionesDe(codigo, rendimiento).filter((u) => Number(u.cantidadKilos) > 0)
+    if (ubs.length === 0) return null
+    const sel = seleccionarUbicaciones(ubs, 0.001)
+    return sel?.[0]?.idDireccion ?? ubs[0].idDireccion
+  }
+  // Precio por kilo con el que se vende: el de esa sucursal o el general; null = sin precio (no se puede vender).
+  const precioDe = (p, rendimiento = false) => precioEnSucursal(p, locacionDe(p.codigo, rendimiento))
+
   // "Por kilo": se venden kilos sueltos (menos de una caja o una cantidad que no es de cajas completas) en vez de cajas.
   // El precio con el descuento del renglón se redondea a centavos aquí mismo, porque así se guarda en la venta: el importe
   // y el total salen de ese precio y no cambian al abrir la venta para corregirla ni en la nota.
@@ -218,13 +232,14 @@ export default function VentaForm({ modo, ventaEditar = null }) {
     if (!p) return setFila(i, { ...FILA_VACIA })
     setFila(i, {
       codigo: p.codigo,
-      descripcion: p.especie || p.codigo,
+      descripcion: nombreProducto(p),
       kilosCaja: Number(p.pesoCaja) || 0,
       porKilo: false,
       kilosSueltos: '',
       // Sin peso por caja en el kardex ("Peso variado"): los kilos de cada caja se capturan al vender.
       pesoVariado: !(Number(p.pesoCaja) > 0),
-      precioKilo: Number(p.precioKilo) || 0,
+      precioKilo: precioDe(p) ?? 0,
+      sinPrecio: precioDe(p) == null,
       desc: 0,
       cantCajas: 1,
       rendimiento: false,
@@ -261,7 +276,7 @@ export default function VentaForm({ modo, ventaEditar = null }) {
       return recalcular({
         ...FILA_VACIA,
         codigo: g.codigo,
-        descripcion: p?.especie || g.codigo,
+        descripcion: nombreProducto(p, g.codigo),
         kilosCaja: cajasCompletas || porKilo ? pesoCaja : g.kilos,
         porKilo,
         kilosSueltos: porKilo ? g.kilos : '',
@@ -370,6 +385,8 @@ export default function VentaForm({ modo, ventaEditar = null }) {
       }
       if (a.cantKilos > a.stockDisponible)
         return `Stock insuficiente para ${a.codigo} (disponible ${n3(a.stockDisponible)} kg)`
+      if (a.sinPrecio)
+        return `${a.codigo} no tiene precio en esta sucursal. Pide al administrador que lo ponga en Administración › Precios.`
     }
     if (esMayoreo && (!fecha || !hora)) return 'Indica la fecha y hora de entrega del pedido'
     return ''
@@ -642,7 +659,14 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                               value={art.rendimiento ? 'rendimientos' : 'conpaq'}
                               onChange={(e) => {
                                 const rendimiento = e.target.value === 'rendimientos'
-                                setFila(i, { rendimiento, stockDisponible: stockDe(art.codigo, rendimiento) })
+                                const p = productos.find((x) => x.codigo === art.codigo)
+                                const precio = p ? precioDe(p, rendimiento) : null
+                                setFila(i, {
+                                  rendimiento,
+                                  stockDisponible: stockDe(art.codigo, rendimiento),
+                                  // Al corregir una venta se respeta el precio con el que se vendió.
+                                  ...(editando ? {} : { precioKilo: precio ?? 0, sinPrecio: precio == null }),
+                                })
                               }}
                             >
                               <option value="conpaq">Conpaq ({n3(stockDe(art.codigo))} kg)</option>
@@ -682,7 +706,15 @@ export default function VentaForm({ modo, ventaEditar = null }) {
                         n3(art.kilosCaja)
                       )}
                     </td>
-                    <td className="text-right text-sm">{money(art.precioKilo)}</td>
+                    <td className="text-right text-sm">
+                      {art.codigo && art.sinPrecio ? (
+                        <span className="font-semibold text-red-700" title="Pide al administrador que le ponga precio en Administración › Precios">
+                          Sin precio
+                        </span>
+                      ) : (
+                        money(art.precioKilo)
+                      )}
+                    </td>
                     {esMayoreo && (
                       <td className="text-right">
                         <input

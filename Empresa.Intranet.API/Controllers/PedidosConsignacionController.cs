@@ -77,7 +77,7 @@ public class PedidosConsignacionController : ControllerBase
                 IdDocumentoFactura = o.IdDocumentoFactura,
                 NumeroFactura = o.DocumentoFactura != null ? o.DocumentoFactura.Numero : null,
                 TieneFactura = o.DocumentoFactura != null && o.DocumentoFactura.ArchivoRuta != null,
-                Productos = string.Join(", ", o.Detalles.Select(d => $"{d.Producto.Especie.Nombre} ({d.Kilos:0.###} kg)"))
+                Productos = string.Join(", ", o.Detalles.Select(d => $"{(d.Producto.Nombre ?? d.Producto.Especie.Nombre)} ({d.Kilos:0.###} kg)"))
             })
         }));
     }
@@ -102,7 +102,7 @@ public class PedidosConsignacionController : ControllerBase
             {
                 d.Id,
                 Codigo = d.CodigoProducto,
-                Descripcion = d.Producto.Especie.Nombre,
+                Descripcion = (d.Producto.Nombre ?? d.Producto.Especie.Nombre),
                 Marca = d.Producto.Marca?.Nombre,
                 Talla = d.Producto.Talla?.Descripcion,
                 d.Kilos,
@@ -115,7 +115,7 @@ public class PedidosConsignacionController : ControllerBase
             {
                 o.Id, o.Numero, o.Fecha,
                 NumeroFactura = o.DocumentoFactura?.Numero,
-                Detalles = o.Detalles.Select(d => new { Codigo = d.CodigoProducto, Descripcion = d.Producto.Especie.Nombre, d.Kilos })
+                Detalles = o.Detalles.Select(d => new { Codigo = d.CodigoProducto, Descripcion = (d.Producto.Nombre ?? d.Producto.Especie.Nombre), d.Kilos })
             })
         });
     }
@@ -183,7 +183,7 @@ public class PedidosConsignacionController : ControllerBase
         var detalles = lineas.GroupBy(l => l.Codigo).Select(g => new
         {
             Producto = g.Key,
-            Descripcion = pedido.Detalles.First(d => d.CodigoProducto == g.Key).Producto.Especie.Nombre,
+            Descripcion = pedido.Detalles.First(d => d.CodigoProducto == g.Key).Producto is var pr1 ? pr1.Nombre ?? pr1.Especie.Nombre : null,
             Kilos = g.Sum(l => l.Kilos)
         }).ToList();
         await _auditoria.RegistrarAsync("pedidos_consignacion", id.ToString(), "MODIFICAR",
@@ -289,7 +289,7 @@ public class PedidosConsignacionController : ControllerBase
                     Detalles = n.Detalles.Select(d => new
                     {
                         Producto = d.CodigoProducto,
-                        Descripcion = pedido.Detalles.First(x => x.CodigoProducto == d.CodigoProducto).Producto.Especie.Nombre,
+                        Descripcion = pedido.Detalles.First(x => x.CodigoProducto == d.CodigoProducto).Producto is var pr2 ? pr2.Nombre ?? pr2.Especie.Nombre : null,
                         d.Kilos
                     })
                 }, usuario);

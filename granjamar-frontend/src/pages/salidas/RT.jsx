@@ -11,6 +11,7 @@ import { getProductos, getPedimentosPorProducto } from '../../api/inventario'
 import { abrirArchivoDocumento } from '../../api/documentos'
 import { avisar } from '../../utils/avisoCarga'
 import { formatearFecha } from '../../utils/fecha'
+import { nombreProducto } from '../../utils/producto'
 
 const money = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
@@ -199,7 +200,7 @@ export default function RT() {
               const p = productoDe(d.codigoProducto)
               return {
                 codigo: d.codigoProducto,
-                nombre: p?.especie || '',
+                nombre: p ? nombreProducto(p) : '',
                 kilos: 0,
                 precioUnitario: Number(d.precioUnitario) || Number(p?.precioKilo) || 0,
                 claveSat: p?.claveSat || d.claveSat || '',

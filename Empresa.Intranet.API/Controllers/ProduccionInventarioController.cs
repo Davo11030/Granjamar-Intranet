@@ -78,7 +78,7 @@ public class ProduccionInventarioController : ControllerBase
             {
                 Id = (uint?)l.Id,
                 Codigo = l.CodigoProducto,
-                Articulo = l.Producto.Especie.Nombre,
+                Articulo = (l.Producto.Nombre ?? l.Producto.Especie.Nombre),
                 l.IdExistencia,
                 l.IdDireccion,
                 Lote = l.IdExistencia.HasValue ? lotes.GetValueOrDefault(l.IdExistencia.Value) : null,
@@ -96,7 +96,7 @@ public class ProduccionInventarioController : ControllerBase
         // Lo que viene de días anteriores aparece aunque hoy no tenga movimiento, con su origen ya fijo.
         var codigosArrastre = grupos.Select(g => g.Codigo).Distinct().ToList();
         var articulos = await _context.Productos.AsNoTracking().Where(p => codigosArrastre.Contains(p.Codigo))
-            .Select(p => new { p.Codigo, Nombre = p.Especie.Nombre }).ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
+            .Select(p => new { p.Codigo, Nombre = p.Nombre ?? p.Especie.Nombre }).ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
         var arrastre = grupos
             .Where(g => !lineas.Any(l => l.CodigoProducto == g.Codigo && l.IdExistencia == g.IdExistencia && l.IdDireccion == g.IdDireccion))
             .Select(g => (object)new
@@ -155,7 +155,7 @@ public class ProduccionInventarioController : ControllerBase
         var lista = lineas.OrderBy(l => l.Orden).ToList();
         var codigos = lista.Select(l => l.CodigoProducto).Distinct().ToList();
         var nombres = await _context.Productos.AsNoTracking().Where(p => codigos.Contains(p.Codigo))
-            .Select(p => new { p.Codigo, Nombre = p.Especie.Nombre }).ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
+            .Select(p => new { p.Codigo, Nombre = p.Nombre ?? p.Especie.Nombre }).ToDictionaryAsync(p => p.Codigo, p => p.Nombre);
         var resultado = new List<object>();
         foreach (var l in lista)
         {

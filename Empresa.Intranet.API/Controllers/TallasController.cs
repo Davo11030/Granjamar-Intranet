@@ -1,5 +1,6 @@
 using Empresa.Intranet.API.Extensiones;
 using Empresa.Intranet.API.Filtros;
+using Empresa.Intranet.API.Servicios;
 using Empresa.Intranet.Application.DTOs;
 using Empresa.Intranet.Domain.Entities;
 using Empresa.Intranet.Infrastructure.Persistence;
@@ -74,6 +75,7 @@ public class TallasController : ControllerBase
         var antes = new { item.Id, item.Descripcion };
         item.Descripcion = nombre;
         await _context.SaveChangesAsync();
+        await NombreProducto.RecalcularAsync(_context, await _context.Productos.Where(p => p.IdTalla == id).Select(p => p.Codigo).ToListAsync());
 
         await _auditoria.RegistrarAsync("talla", id.ToString(), "MODIFICAR", antes,
             new { item.Id, item.Descripcion }, this.IdUsuarioActual());

@@ -22,6 +22,7 @@ import {
   getPresentaciones,
 } from '../../api/kardex'
 import { avisar } from '../../utils/avisoCarga'
+import { nombreProducto } from '../../utils/producto'
 
 const FORM = { codigo: '', idEspecie: '', idTalla: '', idMarca: '', idPesoCaja: '', precioKilo: '', idsPresentacion: [] }
 const money = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
@@ -38,6 +39,7 @@ export default function Kardex() {
   const [guardando, setGuardando] = useState(false)
   const [form, setForm] = useState({ ...FORM })
   const [editando, setEditando] = useState(null) // código del producto que se edita; null = alta nueva
+  const [filtroPres, setFiltroPres] = useState('') // filtro de la lista de presentaciones (pueden ser muchas)
   const [baja, setBaja] = useState(null) // producto que se va a dar de baja
   const [dandoDeBaja, setDandoDeBaja] = useState(false)
 
@@ -89,7 +91,8 @@ export default function Kardex() {
   const guardar = async () => {
     if (!form.codigo.trim()) return toast.advertencia('El código es obligatorio')
     if (!form.idEspecie) return toast.advertencia('Selecciona la especie')
-    if (form.precioKilo === '' || Number(form.precioKilo) <= 0) return toast.advertencia('Indica un precio por kilo válido')
+    // El precio es opcional (se puede poner después aquí o en Administración › Precios por sucursal).
+    if (form.precioKilo !== '' && !(Number(form.precioKilo) >= 0)) return toast.advertencia('Indica un precio por kilo válido')
     setGuardando(true)
     try {
       const datosProducto = {
@@ -98,7 +101,7 @@ export default function Kardex() {
         idTalla: form.idTalla ? Number(form.idTalla) : null,
         idMarca: form.idMarca ? Number(form.idMarca) : null,
         idPesoCaja: form.idPesoCaja ? Number(form.idPesoCaja) : null,
-        precioKilo: Number(form.precioKilo),
+        precioKilo: form.precioKilo === '' || Number(form.precioKilo) === 0 ? null : Number(form.precioKilo),
         idsPresentacion: form.idsPresentacion.map(Number),
       }
       if (editando) {
@@ -127,6 +130,7 @@ export default function Kardex() {
     const q = busqueda.toLowerCase()
     return (
       (d.codigo || '').toLowerCase().includes(q) ||
+      nombreProducto(d).toLowerCase().includes(q) ||
       (d.especie || '').toLowerCase().includes(q) ||
       (d.talla || '').toLowerCase().includes(q)
     )
@@ -145,7 +149,7 @@ export default function Kardex() {
               setBusqueda(v)
               setPagina(1)
             }}
-            placeholder="Buscar por código, especie o talla"
+            placeholder="Buscar por código, especie, marca o talla"
             className="w-80 max-w-full"
           />
           <div className="flex flex-wrap items-center gap-3">
@@ -162,10 +166,10 @@ export default function Kardex() {
                 <thead>
                   <tr>
                     <th className="italic">Codigo</th>
-                    <th>Descripcion</th>
-                    <th>Talla</th>
+                    <th>Descripción</th>
+                    <th>Especie</th>
                     <th className="text-right">Peso x caja kg</th>
-                    <th className="text-right">Precio kg</th>
+                    <th className="text-right">Precio general kg</th>
                     <th aria-hidden="true" />
                   </tr>
                 </thead>
@@ -173,10 +177,15 @@ export default function Kardex() {
                   {datosPaginados.map((item) => (
                     <tr key={item.codigo}>
                       <td className="font-mono text-sm">{item.codigo}</td>
-                      <td>{[item.especie, item.marca].filter(Boolean).join(' ') || item.especie}</td>
-                      <td>{item.talla || '—'}</td>
+                      <td>{nombreProducto(item)}</td>
+                      <td>{item.especie}</td>
                       <td className="text-right">{item.pesoCaja ?? 'Peso variado'}</td>
-                      <td className="text-right">{money(item.precioKilo)}</td>
+                      <td className="text-right">
+                        {item.precioKilo != null ? money(item.precioKilo) : <span className="text-gray-400">Sin precio</span>}
+                        {item.preciosSucursal?.length > 0 && (
+                          <span className="block text-xs text-gray-500">+{item.preciosSucursal.length} por sucursal</span>
+                        )}
+                      </td>
                       <td className="text-right">
                         {puede('productos', 'editar') && (
                           <button className="gm-pill" onClick={() => abrirEdicion(item)}>
@@ -263,13 +272,30 @@ export default function Kardex() {
             </select>
           </label>
           <label className="block sm:col-span-2">
-            <span className="text-sm font-semibold text-teal">Precio por kilo *</span>
+            <span className="text-sm font-semibold text-teal">Precio general por kilo (opcional)</span>
             <input type="number" min="0" step="0.01" className="gm-input mt-1" value={form.precioKilo} onChange={(e) => setForm({ ...form, precioKilo: e.target.value })} />
+            <span className="mt-1 block text-xs text-gray-500">
+              Vacío = todavía sin precio (no se puede vender). El precio de cada sucursal se pone en Administración › Precios.
+            </span>
           </label>
           <div className="sm:col-span-2">
             <span className="text-sm font-semibold text-teal">Presentaciones</span>
-            <div className="mt-2 flex flex-wrap gap-3">
-              {cat.presentaciones.map((p) => (
+            {cat.presentaciones.length > 12 && (
+              <input
+                className="gm-input mt-1"
+                placeholder="Filtrar presentaciones…"
+                value={filtroPres}
+                onChange={(e) => setFiltroPres(e.target.value)}
+              />
+            )}
+            <div className="mt-2 flex max-h-48 flex-wrap gap-3 overflow-y-auto">
+              {cat.presentaciones
+                .filter(
+                  (p) =>
+                    form.idsPresentacion.includes(String(p.id)) ||
+                    (p.nombre || '').toLowerCase().includes(filtroPres.trim().toLowerCase()),
+                )
+                .map((p) => (
                 <label key={p.id} className="flex cursor-pointer items-center gap-1 text-sm">
                   <input
                     type="checkbox"

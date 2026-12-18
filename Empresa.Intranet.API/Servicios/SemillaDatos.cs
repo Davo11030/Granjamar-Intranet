@@ -109,6 +109,11 @@ public static class SemillaDatos
             }
 
             await db.SaveChangesAsync();
+
+            // Nombre para mostrar de cada producto (especie + presentación + marca + talla + peso): se arma si falta o
+            // si cambió algún catálogo por fuera de la API (p. ej. una carga directa en la base).
+            var nombres = await NombreProducto.RecalcularAsync(db);
+            if (nombres > 0) log.LogInformation("Se actualizó el nombre de {Cantidad} producto(s).", nombres);
         }
         catch (Exception ex)
         {

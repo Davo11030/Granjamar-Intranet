@@ -40,6 +40,7 @@ const adminItems = [
   { label: 'Empresas', path: '/admin/empresas' },
   { label: 'Documentos', path: '/admin/documentos' },
   { label: 'Catálogos del kardex', path: '/admin/catalogos-kardex' },
+  { label: 'Precios', path: '/admin/precios' },
   { label: 'Visitantes', path: '/admin/visitantes' },
   { label: 'Dados de baja', path: '/admin/bajas' },
 ]

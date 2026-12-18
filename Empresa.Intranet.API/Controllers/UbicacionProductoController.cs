@@ -51,7 +51,7 @@ public class UbicacionProductoController : ControllerBase
         return new
         {
             Producto = existencia?.CodigoProducto,
-            Descripcion = producto?.Especie?.Nombre ?? existencia?.CodigoProducto,
+            Descripcion = producto?.Nombre ?? producto?.Especie?.Nombre ?? existencia?.CodigoProducto,
             Lote = existencia?.Lote,
             Direccion = direccion?.DireccionTexto,
             Departamento = departamento?.Nombre,
@@ -467,7 +467,7 @@ public async Task<IActionResult> GetTodos(
             Producto = new
             {
                 producto.Codigo,
-                Descripcion = producto.Especie.Nombre,
+                Descripcion = producto.Nombre ?? producto.Especie.Nombre,
                 Marca = producto.Marca?.Nombre,
                 Talla = producto.Talla?.Descripcion
             },

@@ -17,6 +17,7 @@ import { getEmpresas, getDirecciones } from '../../api/destinos'
 import { getChoferes, getTractocamiones } from '../../api/operadores'
 import { avisar } from '../../utils/avisoCarga'
 import BuscadorProducto from '../../components/BuscadorProducto'
+import { nombreProducto } from '../../utils/producto'
 
 const kg = (n) =>
   Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -152,7 +153,7 @@ export default function InventarioConsignacion() {
       const pesoCaja = Number(p.pesoCaja) || 0
       return {
         ...d,
-        descripcion: [p.especie, p.marca].filter(Boolean).join(' ') || d.codigoProducto,
+        descripcion: nombreProducto(p, d.codigoProducto),
         cajas: pesoCaja > 0 ? Math.round((d.cantidadKilos / pesoCaja) * 100) / 100 : null,
       }
     })

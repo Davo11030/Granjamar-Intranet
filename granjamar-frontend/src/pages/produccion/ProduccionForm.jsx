@@ -17,6 +17,7 @@ import {
 import { fechaHoy } from '../../utils/fecha'
 import { avisar } from '../../utils/avisoCarga'
 import BuscadorProducto from '../../components/BuscadorProducto'
+import { nombreProducto } from '../../utils/producto'
 
 const EPS = 0.001
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
@@ -163,7 +164,7 @@ export default function ProduccionForm({ modo = 'nuevo' }) {
   const setFila = (key, cambio) => setFilas((p) => p.map((f) => (f.key === key ? { ...f, ...cambio } : f)))
   const elegirProducto = (key, codigo) => {
     const p = productos.find((x) => x.codigo === codigo)
-    setFila(key, { codigo, articulo: p?.especie || '' })
+    setFila(key, { codigo, articulo: p ? nombreProducto(p) : '' })
   }
 
   // Un solo reporte por día: si ya hay uno en esa fecha (distinto del que se edita) no se puede crear otro.
