@@ -30,6 +30,14 @@ public class PreciosController : ControllerBase
         _context.Direcciones.Where(d => d.Activo && d.Empresa != null &&
             (d.Empresa.Tipo == "interna" || d.Empresa.Nombre.Contains("granjamar")));
 
+    // Solo las sucursales (para el cuadro de precios al editar un producto en el kardex).
+    [HttpGet("locaciones")]
+    public async Task<IActionResult> GetLocaciones()
+    {
+        if (!this.EsAdminActual()) return this.SinPermiso();
+        return Ok(await Locaciones().OrderBy(d => d.DireccionTexto).Select(d => new { d.Id, Nombre = d.DireccionTexto }).ToListAsync());
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetTodos()
     {

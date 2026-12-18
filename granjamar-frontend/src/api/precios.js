@@ -3,3 +3,4 @@ import api from './config'
 export const getPrecios = () => api.get('/Precios')
 // Lista de { codigo, idDireccion (null = general), precioKilo (null = quitar) }
 export const guardarPrecios = (cambios) => api.put('/Precios', cambios)
+export const getLocacionesPrecio = () => api.get('/Precios/locaciones')
