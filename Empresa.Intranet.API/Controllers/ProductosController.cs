@@ -54,11 +54,6 @@ public class ProductosController : ControllerBase
 
     private async Task<string?> ValidarDatosAsync(CrearProductoDto dto)
     {
-        if (dto.PrecioKilo < 0) return "El precio por kilo no puede ser negativo";
-        if (dto.PrecioKilo > 99_999_999m) return "El precio por kilo es demasiado grande";
-        // 0 o vacío = sin precio todavía.
-        if (dto.PrecioKilo == 0) dto.PrecioKilo = null;
-        if (dto.PrecioKilo != null) dto.PrecioKilo = Math.Round(dto.PrecioKilo.Value, 2);
         if (!await _context.Especies.AnyAsync(e => e.Id == dto.IdEspecie)) return "No existe esa especie";
         if (dto.IdMarca != null && !await _context.Marcas.AnyAsync(m => m.Id == dto.IdMarca)) return "No existe esa marca";
         if (dto.IdTalla != null && !await _context.Tallas.AnyAsync(t => t.Id == dto.IdTalla)) return "No existe esa talla";
@@ -161,7 +156,9 @@ public class ProductosController : ControllerBase
             IdTalla = dto.IdTalla,
             IdMarca = dto.IdMarca,
             IdPesoCaja = dto.IdPesoCaja,
-            PrecioKilo = dto.PrecioKilo
+            // El precio no se captura en el Kardex: nace sin precio y solo el administrador
+            // lo pone en Administración › Precios (PreciosController).
+            PrecioKilo = null
         };
 
         foreach (var idPresentacion in dto.IdsPresentacion)
@@ -202,7 +199,7 @@ public class ProductosController : ControllerBase
         producto.IdTalla = dto.IdTalla;
         producto.IdMarca = dto.IdMarca;
         producto.IdPesoCaja = dto.IdPesoCaja;
-        producto.PrecioKilo = dto.PrecioKilo;
+        // El precio (general y por sucursal) solo lo cambia el administrador en Administración › Precios.
 
         _context.Descripciones.RemoveRange(producto.Descripciones);
         foreach (var idPresentacion in dto.IdsPresentacion)
