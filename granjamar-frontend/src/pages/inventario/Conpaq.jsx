@@ -13,6 +13,7 @@ import { avisar } from '../../utils/avisoCarga'
 import { kilosSueltos } from '../../utils/stock'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
+import { nombreProducto } from '../../utils/producto'
 
 const kg = (n) =>
   Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -84,7 +85,7 @@ export default function Conpaq({ rendimientos = false }) {
       datos.filter((d) => {
         const q = busqueda.toLowerCase()
         const p = productos[d.codigoProducto] || {}
-        const descripcion = [p.especie, p.marca].filter(Boolean).join(' ') || d.codigoProducto
+        const descripcion = nombreProducto(p, d.codigoProducto)
         return (
           d.codigoProducto?.toLowerCase().includes(q) ||
           descripcion.toLowerCase().includes(q) ||
@@ -122,7 +123,7 @@ export default function Conpaq({ rendimientos = false }) {
       } else {
         mapa.set(d.codigoProducto, {
           codigoProducto: d.codigoProducto,
-          descripcion: [p.especie, p.marca].filter(Boolean).join(' ') || d.codigoProducto,
+          descripcion: nombreProducto(p, d.codigoProducto),
           talla: p.talla || '—',
           pesoCaja: p.pesoCaja,
           precioKilo: p.precioKilo,

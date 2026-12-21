@@ -51,7 +51,7 @@ public class RendimientosController : ControllerBase
                 d.HistorialMovimiento.Observaciones,
                 Bodega = d.Direccion != null ? d.Direccion.DireccionTexto : null,
                 d.Existencia!.CodigoProducto,
-                Descripcion = d.Existencia.Producto.Especie.Nombre,
+                Descripcion = (d.Existencia.Producto.Nombre ?? d.Existencia.Producto.Especie.Nombre),
                 d.Existencia.Lote,
                 d.Existencia.Caducidad,
                 d.Kilos
@@ -125,7 +125,7 @@ public class RendimientosController : ControllerBase
             historial.Observaciones,
             Detalles = dto.Detalles.Select(d => new
             {
-                Producto = d.CodigoProducto, Descripcion = productos[d.CodigoProducto!].Especie.Nombre, d.Lote, d.Kilos,
+                Producto = d.CodigoProducto, Descripcion = (productos[d.CodigoProducto!].Nombre ?? productos[d.CodigoProducto!].Especie.Nombre), d.Lote, d.Kilos,
                 Caducidad = d.Caducidad?.ToString("yyyy-MM-dd")
             }).ToList()
         }, this.IdUsuarioActual());
@@ -158,7 +158,7 @@ public class RendimientosController : ControllerBase
             detalles[0].HistorialMovimiento.Observaciones,
             Detalles = detalles.Select(d => new
             {
-                Producto = d.Existencia!.CodigoProducto, Descripcion = d.Existencia.Producto.Especie.Nombre, d.Existencia.Lote, d.Kilos
+                Producto = d.Existencia!.CodigoProducto, Descripcion = (d.Existencia.Producto.Nombre ?? d.Existencia.Producto.Especie.Nombre), d.Existencia.Lote, d.Kilos
             }).ToList()
         };
         await using var tx = await _context.Database.BeginTransactionAsync();

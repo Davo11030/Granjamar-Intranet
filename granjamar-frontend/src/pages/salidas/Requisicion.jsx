@@ -16,6 +16,7 @@ import { getChoferes, getTractocamiones, getCajas } from '../../api/operadores'
 import { esBodegaRestringida, esEmpresaInterna, ubicacionSugerida } from '../../utils/ubicaciones'
 import { avisar } from '../../utils/avisoCarga'
 import BuscadorProducto from '../../components/BuscadorProducto'
+import { nombreProducto } from '../../utils/producto'
 
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 // La Requisición ya no liga a un lote (idExistencia) específico — solo a una ubicación
@@ -150,7 +151,7 @@ export default function Requisicion() {
           return {
             idDireccionOrigen: d.idDireccion,
             codigo: d.codigoProducto,
-            nombre: p?.especie || '',
+            nombre: p ? nombreProducto(p) : '',
             marca: p?.marca || '',
             talla: p?.talla || '',
             pesoCaja: Number(p?.pesoCaja) || 0,
@@ -256,7 +257,7 @@ export default function Requisicion() {
     const sugerida = ubicacionSugerida(opcionesPara(codigo), empresas)
     setFilaEnGrupo(gi, fi, {
       codigo: p.codigo,
-      nombre: p.especie || '',
+      nombre: nombreProducto(p),
       marca: p.marca || '',
       talla: p.talla || '',
       pesoCaja: Number(p.pesoCaja) || 0,

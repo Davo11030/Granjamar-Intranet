@@ -91,7 +91,6 @@ export default function CatalogosKardex() {
     } else if (!nombre) {
       return toast.advertencia(tab === 'tallas' ? 'Escribe la talla' : 'Escribe el nombre')
     }
-    if (tab === 'especies' && !form.codigoClaveSat) return toast.advertencia('Selecciona la clave SAT')
 
     setGuardando(true)
     try {
@@ -100,7 +99,7 @@ export default function CatalogosKardex() {
         if (form.id) await actualizarPesoCaja(form.id, peso)
         else await crearPesoCaja(peso)
       } else {
-        const cuerpo = tab === 'especies' ? { nombre, codigoClaveSat: form.codigoClaveSat } : { nombre }
+        const cuerpo = tab === 'especies' ? { nombre, codigoClaveSat: form.codigoClaveSat || null } : { nombre }
         if (form.id) await actualizarCatalogo(actual.ruta, form.id, cuerpo)
         else await crearCatalogo(actual.ruta, cuerpo)
       }
@@ -185,13 +184,19 @@ export default function CatalogosKardex() {
           </p>
         )}
 
-        {tab === 'especies' && !cargando && !errorCarga && clavesSat.length === 0 && (
+        {tab === 'especies' && !cargando && !errorCarga && datos.especies.some((e) => !e.codigoClaveSat) && (
           <p className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Cada especie necesita una clave SAT y todavía no hay ninguna.{' '}
-            <Link to="/otros/claves-sat" className="font-semibold underline">
-              Da de alta las claves del SAT
-            </Link>{' '}
-            primero.
+            {datos.especies.filter((e) => !e.codigoClaveSat).length} especie(s) todavía no tienen clave SAT (marcadas en
+            naranja). Ponla con Editar cuando la tengas
+            {clavesSat.length === 0 && (
+              <>
+                {'; primero '}
+                <Link to="/otros/claves-sat" className="font-semibold underline">
+                  da de alta las claves del SAT
+                </Link>
+              </>
+            )}
+            .
           </p>
         )}
 
@@ -214,7 +219,11 @@ export default function CatalogosKardex() {
                     <td className="font-semibold">{textoDe(tab, item)}</td>
                     {tab === 'especies' && (
                       <td>
-                        <span className="font-mono text-sm">{item.codigoClaveSat}</span>
+                        {item.codigoClaveSat ? (
+                          <span className="font-mono text-sm">{item.codigoClaveSat}</span>
+                        ) : (
+                          <span className="rounded bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700">Sin clave SAT</span>
+                        )}
                         {item.descripcionClaveSat && <span className="ml-2 text-sm text-gray-500">{item.descripcionClaveSat}</span>}
                       </td>
                     )}
@@ -281,9 +290,9 @@ export default function CatalogosKardex() {
           )}
           {tab === 'especies' && (
             <label className="block">
-              <span className="text-sm font-semibold text-teal">Clave SAT *</span>
-              <select className="gm-input mt-1" value={form.codigoClaveSat} onChange={(e) => setForm({ ...form, codigoClaveSat: e.target.value })}>
-                <option value="">Selecciona…</option>
+              <span className="text-sm font-semibold text-teal">Clave SAT</span>
+              <select className="gm-input mt-1" value={form.codigoClaveSat || ''} onChange={(e) => setForm({ ...form, codigoClaveSat: e.target.value })}>
+                <option value="">Sin clave SAT (ponerla después)</option>
                 {clavesSat.map((c) => (
                   <option key={c.id} value={c.codigo}>
                     {c.codigo} — {c.nombre}

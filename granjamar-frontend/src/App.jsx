@@ -37,6 +37,7 @@ const Otros = lazy(() => import('./pages/otros/Otros'))
 const Operadores = lazy(() => import('./pages/otros/Operadores'))
 const Kardex = lazy(() => import('./pages/otros/Kardex'))
 const CatalogosKardex = lazy(() => import('./pages/admin/CatalogosKardex'))
+const Precios = lazy(() => import('./pages/admin/Precios'))
 const Destinos = lazy(() => import('./pages/otros/Destinos'))
 const ClavesSat = lazy(() => import('./pages/otros/ClavesSat'))
 const Movimientos = lazy(() => import('./pages/admin/Movimientos'))
@@ -101,6 +102,7 @@ export default function App() {
           <Route path="/admin/movimientos" element={<RutaAdmin><Movimientos /></RutaAdmin>} />
           <Route path="/admin/usuarios" element={<RutaAdmin><Usuarios /></RutaAdmin>} />
           <Route path="/admin/catalogos-kardex" element={<RutaAdmin><CatalogosKardex /></RutaAdmin>} />
+          <Route path="/admin/precios" element={<RutaAdmin><Precios /></RutaAdmin>} />
           <Route path="/salidas/embarques/nuevo/requisicion" element={<ProtectedRoute permiso={['embarques','crear']}><Requisicion /></ProtectedRoute>} />
           <Route path="/admin/visitantes" element={<RutaAdmin><Visitantes /></RutaAdmin>} />
           <Route path="/admin/bajas" element={<RutaAdmin><Bajas /></RutaAdmin>} />

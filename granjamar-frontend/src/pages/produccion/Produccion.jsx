@@ -22,6 +22,7 @@ import {
 } from '../../utils/ubicaciones'
 import { avisar } from '../../utils/avisoCarga'
 import BuscadorProducto from '../../components/BuscadorProducto'
+import { nombreProducto } from '../../utils/producto'
 
 const EPS = 0.001
 const n3 = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
@@ -118,7 +119,7 @@ export default function Produccion() {
   // El origen NO se propone: se elige en la primera entrada de cada renglón y desde entonces queda fijo.
   const elegirProducto = (key, codigo) => {
     const p = productos.find((x) => x.codigo === codigo)
-    setFila(key, { codigo, articulo: p?.especie || '', idUbicacion: '', idExistencia: null, idDireccion: null, lote: '', esConsignacion: false })
+    setFila(key, { codigo, articulo: p ? nombreProducto(p) : '', idUbicacion: '', idExistencia: null, idDireccion: null, lote: '', esConsignacion: false })
   }
   const elegirOrigen = (key, idUbicacion) => {
     const f = filas.find((x) => x.key === key)

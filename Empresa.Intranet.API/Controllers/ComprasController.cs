@@ -152,7 +152,7 @@ public class ComprasController : ControllerBase
                 d.IdDepartamento,
                 d.Existencia!.Lote,
                 d.Existencia.CodigoProducto,
-                Nombre = d.Existencia.Producto.Especie.Nombre,
+                Nombre = (d.Existencia.Producto.Nombre ?? d.Existencia.Producto.Especie.Nombre),
                 d.Kilos,
                 d.Existencia.Costo,
                 d.Existencia.Caducidad,
@@ -308,7 +308,7 @@ public class ComprasController : ControllerBase
                 {
                     IdExistencia = g.Key,
                     x.CodigoProducto,
-                    Articulo = x.Producto?.Especie?.Nombre,
+                    Articulo = x.Producto?.Nombre ?? x.Producto?.Especie?.Nombre,
                     x.Lote,
                     x.Caducidad,
                     x.Costo,

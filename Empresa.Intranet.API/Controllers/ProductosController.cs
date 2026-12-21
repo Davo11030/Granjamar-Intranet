@@ -1,4 +1,5 @@
 using Empresa.Intranet.API.Extensiones;
+using Empresa.Intranet.API.Servicios;
 using Empresa.Intranet.Application.DTOs;
 using Empresa.Intranet.Domain.Entities;
 using Empresa.Intranet.Infrastructure.Persistence;
@@ -41,6 +42,7 @@ public class ProductosController : ControllerBase
         return new
         {
             p.Codigo,
+            p.Nombre,
             Especie = especie?.Nombre,
             Talla = talla?.Descripcion,
             Marca = marca?.Nombre,
@@ -53,7 +55,17 @@ public class ProductosController : ControllerBase
     private async Task<string?> ValidarDatosAsync(CrearProductoDto dto)
     {
         if (dto.PrecioKilo < 0) return "El precio por kilo no puede ser negativo";
+        if (dto.PrecioKilo > 99_999_999m) return "El precio por kilo es demasiado grande";
+        // 0 o vacío = sin precio todavía.
+        if (dto.PrecioKilo == 0) dto.PrecioKilo = null;
+        if (dto.PrecioKilo != null) dto.PrecioKilo = Math.Round(dto.PrecioKilo.Value, 2);
         if (!await _context.Especies.AnyAsync(e => e.Id == dto.IdEspecie)) return "No existe esa especie";
+        if (dto.IdMarca != null && !await _context.Marcas.AnyAsync(m => m.Id == dto.IdMarca)) return "No existe esa marca";
+        if (dto.IdTalla != null && !await _context.Tallas.AnyAsync(t => t.Id == dto.IdTalla)) return "No existe esa talla";
+        if (dto.IdPesoCaja != null && !await _context.PesosCaja.AnyAsync(x => x.Id == dto.IdPesoCaja)) return "No existe ese peso por caja";
+        dto.IdsPresentacion = (dto.IdsPresentacion ?? new()).Distinct().ToList();
+        var presentaciones = await _context.Presentaciones.CountAsync(x => dto.IdsPresentacion.Contains(x.Id));
+        if (presentaciones != dto.IdsPresentacion.Count) return "Una de las presentaciones no existe";
         return null;
     }
 
@@ -68,17 +80,20 @@ public class ProductosController : ControllerBase
             .Include(p => p.Marca)
             .Include(p => p.PesoCaja)
             .Include(p => p.Descripciones).ThenInclude(d => d.Presentacion)
+            .OrderBy(p => p.Codigo)
             .Select(p => new ProductoDto
             {
                 Codigo = p.Codigo,
+                Nombre = p.Nombre,
                 Especie = p.Especie.Nombre,
                 Talla = p.Talla != null ? p.Talla.Descripcion : null,
                 Marca = p.Marca != null ? p.Marca.Nombre : null,
                 PesoCaja = p.PesoCaja != null ? p.PesoCaja.Peso : null,
                 PrecioKilo = p.PrecioKilo,
-                ClaveSat = p.Especie.ClaveSat.Codigo,
-                DescripcionSat = p.Especie.ClaveSat.Nombre,
+                ClaveSat = p.Especie.CodigoClaveSat,
+                DescripcionSat = p.Especie.ClaveSat != null ? p.Especie.ClaveSat.Nombre : null,
                 Presentaciones = p.Descripciones.Select(d => d.Presentacion.Nombre).ToList(),
+                PreciosSucursal = p.PreciosSucursal.Select(x => new PrecioSucursalDto { IdDireccion = x.IdDireccion, PrecioKilo = x.PrecioKilo }).ToList(),
                 IdEspecie = p.IdEspecie,
                 IdTalla = p.IdTalla,
                 IdMarca = p.IdMarca,
@@ -96,6 +111,7 @@ public class ProductosController : ControllerBase
             .Include(p => p.Marca)
             .Include(p => p.PesoCaja)
             .Include(p => p.Descripciones).ThenInclude(d => d.Presentacion)
+            .Include(p => p.PreciosSucursal)
             .FirstOrDefaultAsync(p => p.Codigo == codigo);
 
         if (p == null) return NotFound();
@@ -103,14 +119,16 @@ public class ProductosController : ControllerBase
         return Ok(new ProductoDto
         {
             Codigo = p.Codigo,
+            Nombre = p.Nombre,
             Especie = p.Especie.Nombre,
             Talla = p.Talla?.Descripcion,
             Marca = p.Marca?.Nombre,
             PesoCaja = p.PesoCaja?.Peso,
             PrecioKilo = p.PrecioKilo,
-            ClaveSat = p.Especie.ClaveSat.Codigo,
-            DescripcionSat = p.Especie.ClaveSat.Nombre,
+            ClaveSat = p.Especie.CodigoClaveSat,
+            DescripcionSat = p.Especie.ClaveSat?.Nombre,
             Presentaciones = p.Descripciones.Select(d => d.Presentacion.Nombre).ToList(),
+            PreciosSucursal = p.PreciosSucursal.Select(x => new PrecioSucursalDto { IdDireccion = x.IdDireccion, PrecioKilo = x.PrecioKilo }).ToList(),
             IdEspecie = p.IdEspecie,
             IdTalla = p.IdTalla,
             IdMarca = p.IdMarca,
@@ -157,6 +175,7 @@ public class ProductosController : ControllerBase
 
         _context.Productos.Add(producto);
         await _context.SaveChangesAsync();
+        await NombreProducto.RecalcularAsync(_context, new[] { producto.Codigo });
 
         await _auditoria.RegistrarAsync("productos", producto.Codigo, "CREAR", null,
             await Instantanea(producto), this.IdUsuarioActual());
@@ -196,6 +215,7 @@ public class ProductosController : ControllerBase
         }
 
         await _context.SaveChangesAsync();
+        await NombreProducto.RecalcularAsync(_context, new[] { codigo });
 
         await _auditoria.RegistrarAsync("productos", codigo, "MODIFICAR", antes,
             await Instantanea(producto), this.IdUsuarioActual());

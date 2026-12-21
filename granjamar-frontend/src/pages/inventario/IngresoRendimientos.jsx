@@ -16,6 +16,7 @@ import { getIngresosRendimientos, crearIngresoRendimientos, cancelarIngresoRendi
 import { avisar } from '../../utils/avisoCarga'
 import { formatearFechaHora } from '../../utils/fecha'
 import { esEmpresaInterna } from '../../utils/ubicaciones'
+import { nombreProducto } from '../../utils/producto'
 
 const kg = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 let contador = 0
@@ -170,7 +171,7 @@ export default function IngresoRendimientos() {
                             onChange={(codigo) => setFila(f.key, { codigo })}
                           />
                         </td>
-                        <td className="min-w-40 text-sm">{p ? [p.especie, p.talla, p.marca].filter(Boolean).join(' ') : '—'}</td>
+                        <td className="min-w-40 text-sm">{p ? nombreProducto(p) : '—'}</td>
                         <td>
                           <input
                             className="w-36 bg-transparent text-sm outline-none"

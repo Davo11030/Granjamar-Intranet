@@ -40,7 +40,7 @@ public class SolicitudesProduccionController : ControllerBase
                 s.Id,
                 s.Fecha,
                 Codigo = s.CodigoProducto,
-                Descripcion = s.Producto.Especie.Nombre,
+                Descripcion = (s.Producto.Nombre ?? s.Producto.Especie.Nombre),
                 s.Kilos,
                 Cajas = s.Producto.PesoCaja != null && s.Producto.PesoCaja.Peso > 0
                     ? Math.Round(s.Kilos / s.Producto.PesoCaja.Peso, 2) : (decimal?)null,

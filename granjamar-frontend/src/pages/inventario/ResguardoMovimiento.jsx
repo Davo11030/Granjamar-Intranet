@@ -11,6 +11,7 @@ import { crearSalidaResguardo, crearEntradaResguardo, crearCompraResguardo, getF
 import { avisar } from '../../utils/avisoCarga'
 import { nombreLote } from '../../utils/ubicaciones'
 import { fechaHoy } from '../../utils/fecha'
+import { nombreProducto } from '../../utils/producto'
 
 // Captura de un movimiento con la empresa de resguardo (BBR) con los mismos datos de su "Solicitud de citas":
 //   salida  — producto nuestro que sale del resguardo y entra a Conpaq (queda también en Entradas).
@@ -334,7 +335,7 @@ export default function ResguardoMovimiento({ modo, vendedor = false }) {
                       />
                     </td>
                     <td className="min-w-40 text-sm">
-                      {p ? [p.especie, p.talla, p.marca].filter(Boolean).join(' ') : '—'}
+                      {p ? nombreProducto(p) : '—'}
                     </td>
                     <td>
                       {esCompra ? (

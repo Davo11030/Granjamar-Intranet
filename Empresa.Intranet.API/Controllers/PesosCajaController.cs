@@ -1,5 +1,6 @@
 using Empresa.Intranet.API.Extensiones;
 using Empresa.Intranet.API.Filtros;
+using Empresa.Intranet.API.Servicios;
 using Empresa.Intranet.Domain.Entities;
 using Empresa.Intranet.Infrastructure.Persistence;
 using Empresa.Intranet.Infrastructure.Services;
@@ -69,6 +70,7 @@ public class PesosCajaController : ControllerBase
         var antes = new { item.Id, item.Peso };
         item.Peso = peso;
         await _context.SaveChangesAsync();
+        await NombreProducto.RecalcularAsync(_context, await _context.Productos.Where(p => p.IdPesoCaja == id).Select(p => p.Codigo).ToListAsync());
 
         await _auditoria.RegistrarAsync("peso_caja", id.ToString(), "MODIFICAR", antes,
             new { item.Id, item.Peso }, this.IdUsuarioActual());

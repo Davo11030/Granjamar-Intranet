@@ -653,7 +653,6 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("CodigoClaveSat")
-                        .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
                     b.Property<string>("Nombre")
@@ -1253,6 +1252,25 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.ToTable("peso_caja", (string)null);
                 });
 
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PrecioSucursal", b =>
+                {
+                    b.Property<string>("CodigoProducto")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<long>("IdDireccion")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("PrecioKilo")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.HasKey("CodigoProducto", "IdDireccion");
+
+                    b.HasIndex("IdDireccion");
+
+                    b.ToTable("precio_sucursal", (string)null);
+                });
+
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.Presentacion", b =>
                 {
                     b.Property<int>("Id")
@@ -1461,7 +1479,11 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Property<int?>("IdTalla")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("PrecioKilo")
+                    b.Property<string>("Nombre")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<decimal?>("PrecioKilo")
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
@@ -2172,9 +2194,7 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.HasOne("Empresa.Intranet.Domain.Entities.ClavesSat", "ClaveSat")
                         .WithMany("Especies")
                         .HasForeignKey("CodigoClaveSat")
-                        .HasPrincipalKey("Codigo")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .HasPrincipalKey("Codigo");
 
                     b.Navigation("ClaveSat");
                 });
@@ -2374,6 +2394,25 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Orden");
+
+                    b.Navigation("Producto");
+                });
+
+            modelBuilder.Entity("Empresa.Intranet.Domain.Entities.PrecioSucursal", b =>
+                {
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Producto", "Producto")
+                        .WithMany("PreciosSucursal")
+                        .HasForeignKey("CodigoProducto")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Empresa.Intranet.Domain.Entities.Direccion", "Direccion")
+                        .WithMany()
+                        .HasForeignKey("IdDireccion")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Direccion");
 
                     b.Navigation("Producto");
                 });
@@ -2855,6 +2894,8 @@ namespace Empresa.Intranet.Infrastructure.Migrations
                     b.Navigation("Descripciones");
 
                     b.Navigation("Existencias");
+
+                    b.Navigation("PreciosSucursal");
                 });
 
             modelBuilder.Entity("Empresa.Intranet.Domain.Entities.RtDetalle", b =>
