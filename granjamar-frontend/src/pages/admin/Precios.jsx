@@ -11,10 +11,12 @@ import { getPrecios, guardarPrecios } from '../../api/precios'
 import { avisar } from '../../utils/avisoCarga'
 import { normalizar } from '../../components/Autocompletar'
 
-// Precios por sucursal (solo administrador). Cada producto puede tener un precio general y uno por sucursal; en la venta
-// manda el de la sucursal y, si no tiene, el general. Sin ninguno, el producto no se puede vender ahí.
+// Precios (solo administrador). Cada producto tiene un precio que vale en todas las sucursales (el "general") y,
+// solo donde haga falta, un precio distinto para alguna sucursal. En la venta manda el de la sucursal y, si no tiene,
+// el general. Sin ninguno, el producto no se puede vender ahí.
 // Clave de una celda: "codigo|general" o "codigo|<idDireccion>".
 const clave = (codigo, idDireccion) => `${codigo}|${idDireccion ?? 'general'}`
+const money = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
 const aTexto = (n) => (n == null ? '' : String(Number(n)))
 
 export default function Precios() {
@@ -26,9 +28,7 @@ export default function Precios() {
   const [soloSinPrecio, setSoloSinPrecio] = useState(false)
   const [cambios, setCambios] = useState({}) // clave → texto escrito
   const [guardando, setGuardando] = useState(false)
-  // Se captura una sucursal a la vez (son muchas para verlas todas juntas).
-  const [idSucursal, setIdSucursal] = useState(() => Number(localStorage.getItem('precios.sucursal')) || null)
-  const [copiar, setCopiar] = useState(null) // { origen, soloVacios } del cuadro "Copiar de otra sucursal"
+  const [detalle, setDetalle] = useState(null) // producto abierto en el cuadro de precio por sucursal
   const archivo = useRef(null)
 
   const cargar = () =>
@@ -36,9 +36,6 @@ export default function Precios() {
       .then((r) => {
         setDatos(r.data)
         setErrorCarga(false)
-        setIdSucursal((actual) =>
-          r.data.locaciones.some((l) => l.id === actual) ? actual : (r.data.locaciones[0]?.id ?? null),
-        )
       })
       .catch(avisar('No se pudieron cargar los precios', () => setErrorCarga(true)))
       .finally(() => setCargando(false))
@@ -61,35 +58,16 @@ export default function Precios() {
     })
   }
 
-  const sucursal = datos.locaciones.find((l) => l.id === idSucursal) || null
-  const elegirSucursal = (id) => {
-    setIdSucursal(id)
-    localStorage.setItem('precios.sucursal', String(id))
-    setPagina(1)
-  }
-
-  // Sin precio en la sucursal elegida (ni general): ahí no se puede vender.
+  // Sucursales con un precio distinto al de todas (las demás usan el de todas).
+  const distintas = (p) => datos.locaciones.filter((l) => Number(valor(p, l.id)) > 0)
+  // Le falta precio si alguna sucursal se queda sin ninguno: no hay precio para todas y esa sucursal no tiene el suyo.
   const faltaPrecio = (p) =>
-    !(Number(valor(p, null)) > 0) && (sucursal == null || !(Number(valor(p, sucursal.id)) > 0))
+    !(Number(valor(p, null)) > 0) &&
+    (datos.locaciones.length === 0 || datos.locaciones.some((l) => !(Number(valor(p, l.id)) > 0)))
 
-  // Copia a la sucursal elegida los precios de otra (como cambios sin guardar, para revisarlos antes).
-  const aplicarCopia = () => {
-    const { origen, soloVacios } = copiar
-    let n = 0
-    setCambios((prev) => {
-      const sig = { ...prev }
-      for (const p of datos.productos) {
-        const desde = valor(p, origen)
-        if (!(Number(desde) > 0)) continue
-        if (soloVacios && Number(valor(p, sucursal.id)) > 0) continue
-        if (desde === aTexto(original(p, sucursal.id))) delete sig[clave(p.codigo, sucursal.id)]
-        else sig[clave(p.codigo, sucursal.id)] = desde
-        n++
-      }
-      return sig
-    })
-    setCopiar(null)
-    toast.exito(`${n} precio(s) copiados. Revisa y da Guardar cambios.`)
+  // "Igual en todas": quita los precios distintos de cada sucursal (quedan como cambios sin guardar).
+  const igualEnTodas = (p) => {
+    for (const l of datos.locaciones) if (valor(p, l.id) !== '') escribir(p, l.id, '')
   }
 
   const filtrados = useMemo(() => {
@@ -100,9 +78,9 @@ export default function Precios() {
         palabras.every((w) => normalizar(`${p.codigo} ${p.nombre}`).includes(w)) && (!soloSinPrecio || faltaPrecio(p)),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datos, busqueda, soloSinPrecio, cambios, idSucursal])
+  }, [datos, busqueda, soloSinPrecio, cambios])
   const { datosPaginados, pagina, setPagina, total, porPagina } = usePaginacion(filtrados, 50)
-  const sinPrecio = useMemo(() => datos.productos.filter(faltaPrecio).length, [datos, cambios, idSucursal]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sinPrecio = useMemo(() => datos.productos.filter(faltaPrecio).length, [datos, cambios]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pendientes = Object.keys(cambios).length
 
@@ -134,9 +112,9 @@ export default function Precios() {
       }),
     )
 
-  // Excel: Código | Producto | General | una columna por sucursal. Se descarga, se llena y se vuelve a subir.
-  const descargarExcel = async (todas = false) => {
-    const sucursales = todas ? datos.locaciones : datos.locaciones.filter((l) => l.id === sucursal?.id)
+  // Excel: Código | Producto | General (todas) | una columna por sucursal (solo si es distinto). Se descarga, se llena y se sube.
+  const descargarExcel = async () => {
+    const sucursales = datos.locaciones
     const { default: ExcelJS } = await import('exceljs')
     const libro = new ExcelJS.Workbook()
     const hoja = libro.addWorksheet('Precios')
@@ -158,7 +136,7 @@ export default function Precios() {
     const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = todas || !sucursal ? 'precios-todas-las-sucursales.xlsx' : `precios-${sucursal.nombre}.xlsx`
+    a.download = 'precios.xlsx'
     document.body.appendChild(a)
     a.click()
     a.remove()
@@ -216,31 +194,14 @@ export default function Precios() {
 
   return (
     <Layout>
-      <PageHeader titulo="Precios por sucursal" />
+      <PageHeader titulo="Precios" />
       <div className="px-6 md:px-10">
         <p className="mb-4 text-sm text-gray-600">
-          Elige la sucursal y captura sus precios. En la venta manda el precio de la sucursal; si está vacío se usa el general.
-          Un producto sin ninguno de los dos no se puede vender en esa sucursal. Deja la celda vacía para quitar un precio.
+          Busca el producto y da clic en Editar precios: ahí ves sus sucursales juntas. Escribe el precio en &quot;Mismo precio en
+          todas&quot; y cambia solo las sucursales que vendan distinto. Un producto sin precio no se puede vender.
         </p>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            {datos.locaciones.length > 0 && (
-              <label className="flex items-center gap-2 text-sm font-semibold text-teal">
-                Sucursal
-                <select
-                  className="gm-input !w-auto"
-                  aria-label="Sucursal"
-                  value={sucursal?.id ?? ''}
-                  onChange={(e) => elegirSucursal(Number(e.target.value))}
-                >
-                  {datos.locaciones.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.nombre}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <Buscador
               valor={busqueda}
               onChange={(v) => {
@@ -264,19 +225,9 @@ export default function Precios() {
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {datos.locaciones.length > 1 && sucursal && (
-              <button className="gm-pill" onClick={() => setCopiar({ origen: datos.locaciones.find((l) => l.id !== sucursal.id).id, soloVacios: true })}>
-                Copiar de otra sucursal
-              </button>
-            )}
-            <button className="gm-pill" onClick={() => descargarExcel(false)} disabled={cargando || datos.productos.length === 0}>
+            <button className="gm-pill" onClick={descargarExcel} disabled={cargando || datos.productos.length === 0}>
               Descargar Excel
             </button>
-            {datos.locaciones.length > 1 && (
-              <button className="gm-pill" onClick={() => descargarExcel(true)} disabled={cargando || datos.productos.length === 0}>
-                Excel de todas
-              </button>
-            )}
             <button className="gm-pill" onClick={() => archivo.current?.click()} disabled={cargando || guardando}>
               Subir Excel
             </button>
@@ -290,7 +241,7 @@ export default function Precios() {
         {!cargando && datos.locaciones.length === 0 && !errorCarga && (
           <p className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
             No hay sucursales de Granjamar. Agrega direcciones a la empresa Granjamar en Administración › Empresas; mientras,
-            solo se puede poner el precio general.
+            el precio vale para todas.
           </p>
         )}
 
@@ -304,8 +255,8 @@ export default function Precios() {
                   <tr>
                     <th className="italic">Código</th>
                     <th>Producto</th>
-                    <th className="text-right">General</th>
-                    {sucursal && <th className="text-right">{sucursal.nombre}</th>}
+                    <th className="text-right">Precio kg</th>
+                    <th aria-hidden="true" />
                   </tr>
                 </thead>
                 <tbody>
@@ -313,30 +264,28 @@ export default function Precios() {
                     <tr key={p.codigo} className={faltaPrecio(p) ? 'bg-orange-50' : undefined}>
                       <td className="font-mono text-sm">{p.codigo}</td>
                       <td className="text-sm">{p.nombre}</td>
-                      {[null, ...(sucursal ? [sucursal.id] : [])].map((idDireccion) => {
-                        const k = clave(p.codigo, idDireccion)
-                        return (
-                          <td key={k} className="text-right">
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              aria-label={`Precio de ${p.codigo} ${idDireccion == null ? 'general' : `en ${sucursal.nombre}`}`}
-                              placeholder={idDireccion == null ? '—' : Number(valor(p, null)) > 0 ? valor(p, null) : '—'}
-                              className={`w-28 rounded border px-2 py-1 text-right text-sm ${
-                                k in cambios ? 'border-teal bg-teal/5 font-semibold' : 'border-gray-300'
-                              }`}
-                              value={valor(p, idDireccion)}
-                              onChange={(e) => escribir(p, idDireccion, e.target.value)}
-                            />
-                          </td>
-                        )
-                      })}
+                      <td className="text-right text-sm">
+                        {Number(valor(p, null)) > 0 ? (
+                          <span className={clave(p.codigo, null) in cambios ? 'font-semibold text-teal' : undefined}>
+                            {money(valor(p, null))}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">Sin precio</span>
+                        )}
+                        {distintas(p).length > 0 && (
+                          <span className="block text-xs text-gray-500">{distintas(p).length} sucursal(es) con precio distinto</span>
+                        )}
+                      </td>
+                      <td className="text-right">
+                        <button className="gm-pill text-xs" onClick={() => setDetalle(p.codigo)}>
+                          Editar precios
+                        </button>
+                      </td>
                     </tr>
                   ))}
                   {filtrados.length === 0 && (
                     <tr>
-                      <td colSpan={sucursal ? 4 : 3} className="!py-12 text-center text-gray-400">
+                      <td colSpan={4} className="!py-12 text-center text-gray-400">
                         {errorCarga
                           ? 'No se pudo cargar la información. Recarga la página para intentar de nuevo.'
                           : busqueda || soloSinPrecio
@@ -353,45 +302,83 @@ export default function Precios() {
         )}
       </div>
 
-      <Modal abierto={!!copiar} onCerrar={() => setCopiar(null)} titulo={`Copiar precios a ${sucursal?.nombre ?? ''}`}>
-        {copiar && (
-          <div className="space-y-4">
-            <label className="block">
-              <span className="text-sm font-semibold text-teal">Copiar desde</span>
-              <select
-                className="gm-input mt-1"
-                value={copiar.origen}
-                onChange={(e) => setCopiar({ ...copiar, origen: Number(e.target.value) })}
-              >
-                {datos.locaciones
-                  .filter((l) => l.id !== sucursal?.id)
-                  .map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.nombre}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="accent-teal"
-                checked={copiar.soloVacios}
-                onChange={(e) => setCopiar({ ...copiar, soloVacios: e.target.checked })}
-              />
-              Solo los productos que todavía no tienen precio en {sucursal?.nombre}
-            </label>
-            <p className="text-xs text-gray-500">Los precios quedan como cambios sin guardar para que los revises antes de dar Guardar.</p>
-            <div className="flex justify-between">
-              <button className="gm-btn-cancelar" onClick={() => setCopiar(null)}>
-                Cancelar
-              </button>
-              <button className="gm-btn-guardar" onClick={aplicarCopia}>
-                Copiar
-              </button>
+      <Modal
+        abierto={!!detalle}
+        onCerrar={() => setDetalle(null)}
+        titulo={`Precios — ${detalle ?? ''}`}
+      >
+        {(() => {
+          const p = datos.productos.find((x) => x.codigo === detalle)
+          if (!p) return null
+          const general = Number(valor(p, null)) > 0 ? valor(p, null) : null
+          return (
+            <div className="space-y-4">
+              <p className="text-sm">{p.nombre}</p>
+              <div className="rounded-lg bg-teal/5 p-3">
+                <label className="flex items-center justify-between gap-2 text-sm font-semibold text-teal">
+                  Mismo precio en todas
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    aria-label="Mismo precio en todas"
+                    placeholder="Sin precio"
+                    className={`w-32 rounded border px-2 py-1 text-right text-sm ${
+                      clave(p.codigo, null) in cambios ? 'border-teal bg-white font-semibold' : 'border-gray-300 bg-white'
+                    }`}
+                    value={valor(p, null)}
+                    onChange={(e) => escribir(p, null, e.target.value)}
+                  />
+                </label>
+                <button className="gm-pill mt-2 text-xs" onClick={() => igualEnTodas(p)} disabled={distintas(p).length === 0}>
+                  Poner este precio en todas (quitar los distintos)
+                </button>
+              </div>
+              <p className="text-xs text-gray-500">
+                {general
+                  ? `Las sucursales vacías venden a ${general}. Escribe solo en las que vendan distinto.`
+                  : 'Sin precio en todas: las sucursales vacías no pueden vender este producto.'}
+              </p>
+              <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                {datos.locaciones.map((l) => {
+                  const k = clave(p.codigo, l.id)
+                  return (
+                    <label key={l.id} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="min-w-0 flex-1 break-words">{l.nombre}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        aria-label={`Precio en ${l.nombre}`}
+                        placeholder={general ?? 'Sin precio'}
+                        className={`w-32 rounded border px-2 py-1 text-right text-sm ${
+                          k in cambios ? 'border-teal bg-teal/5 font-semibold' : 'border-gray-300'
+                        }`}
+                        value={valor(p, l.id)}
+                        onChange={(e) => escribir(p, l.id, e.target.value)}
+                      />
+                    </label>
+                  )
+                })}
+              </div>
+              <div className="flex justify-between gap-2">
+                <button className="gm-btn-cancelar" onClick={() => setDetalle(null)}>
+                  Cerrar
+                </button>
+                <button
+                  className="gm-btn-guardar"
+                  disabled={guardando || pendientes === 0}
+                  onClick={async () => {
+                    await guardarCambios()
+                    setDetalle(null)
+                  }}
+                >
+                  {guardando ? 'Guardando…' : 'Guardar'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
       </Modal>
     </Layout>
   )
