@@ -30,8 +30,7 @@ public class CrearProductoDto
     public int? IdTalla { get; set; }
     public int? IdMarca { get; set; }
     public int? IdPesoCaja { get; set; }
-    // Opcional: vacío = todavía sin precio (no se puede vender hasta que tenga uno, general o de la sucursal).
-    public decimal? PrecioKilo { get; set; }
+    // Sin precio: el precio (general y por sucursal) solo lo pone el administrador en Administración › Precios.
     public List<int> IdsPresentacion { get; set; } = new();
 }
 

@@ -23,16 +23,13 @@ import {
 } from '../../api/kardex'
 import { avisar } from '../../utils/avisoCarga'
 import { nombreProducto } from '../../utils/producto'
-import { getLocacionesPrecio, guardarPrecios } from '../../api/precios'
 
-// precios: { [idDireccion]: texto } = precio de cada sucursal (solo lo ve y lo guarda el administrador).
-const FORM = { codigo: '', idEspecie: '', idTalla: '', idMarca: '', idPesoCaja: '', precioKilo: '', idsPresentacion: [], precios: {} }
-const money = (n) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
+// Los precios no se ven ni se capturan aquí: solo el administrador los pone en Administración › Precios.
+const FORM = { codigo: '', idEspecie: '', idTalla: '', idMarca: '', idPesoCaja: '', idsPresentacion: [] }
 
 export default function Kardex() {
   const [errorCarga, setErrorCarga] = useState(false)
-  const { puede, esAdmin } = useAuth()
-  const [locaciones, setLocaciones] = useState([]) // sucursales de Granjamar, para el precio de cada una
+  const { puede } = useAuth()
   const toast = useToast()
   const [datos, setDatos] = useState([])
   const [cat, setCat] = useState({ especies: [], marcas: [], tallas: [], pesosCaja: [], presentaciones: [] })
@@ -70,9 +67,6 @@ export default function Kardex() {
       .finally(() => setCargando(false))
   }
   useEffect(cargar, [])
-  useEffect(() => {
-    if (esAdmin) getLocacionesPrecio().then((r) => setLocaciones(r.data)).catch(avisar('No se pudieron cargar las sucursales'))
-  }, [esAdmin])
 
   const abrirNuevo = () => {
     setEditando(null)
@@ -88,9 +82,7 @@ export default function Kardex() {
       idTalla: p.idTalla != null ? String(p.idTalla) : '',
       idMarca: p.idMarca != null ? String(p.idMarca) : '',
       idPesoCaja: p.idPesoCaja != null ? String(p.idPesoCaja) : '',
-      precioKilo: String(p.precioKilo ?? ''),
       idsPresentacion: (p.idsPresentacion || []).map(String),
-      precios: Object.fromEntries((p.preciosSucursal || []).map((x) => [x.idDireccion, String(x.precioKilo)])),
     })
     setModal(true)
   }
@@ -98,8 +90,6 @@ export default function Kardex() {
   const guardar = async () => {
     if (!form.codigo.trim()) return toast.advertencia('El código es obligatorio')
     if (!form.idEspecie) return toast.advertencia('Selecciona la especie')
-    // El precio es opcional (se puede poner después aquí o en Administración › Precios por sucursal).
-    if (form.precioKilo !== '' && !(Number(form.precioKilo) >= 0)) return toast.advertencia('Indica un precio por kilo válido')
     setGuardando(true)
     try {
       const datosProducto = {
@@ -108,36 +98,14 @@ export default function Kardex() {
         idTalla: form.idTalla ? Number(form.idTalla) : null,
         idMarca: form.idMarca ? Number(form.idMarca) : null,
         idPesoCaja: form.idPesoCaja ? Number(form.idPesoCaja) : null,
-        precioKilo: form.precioKilo === '' || Number(form.precioKilo) === 0 ? null : Number(form.precioKilo),
         idsPresentacion: form.idsPresentacion.map(Number),
       }
-      // Precios por sucursal que cambiaron (vacío = quitar). Se guardan después del producto.
-      const antes = editando ? datos.find((d) => d.codigo === editando)?.preciosSucursal || [] : []
-      const cambiosPrecio = esAdmin
-        ? locaciones
-            .map((l) => {
-              const texto = String(form.precios[l.id] ?? '').trim()
-              const nuevo = texto === '' || Number(texto) === 0 ? null : Number(texto)
-              const viejo = antes.find((x) => Number(x.idDireccion) === Number(l.id))?.precioKilo ?? null
-              return nuevo === viejo ? null : { codigo: datosProducto.codigo, idDireccion: l.id, precioKilo: nuevo }
-            })
-            .filter(Boolean)
-        : []
-      if (cambiosPrecio.some((c) => c.precioKilo != null && !(c.precioKilo > 0)))
-        return toast.advertencia('Revisa los precios por sucursal')
       if (editando) {
         await actualizarProducto(editando, datosProducto)
         toast.exito('Producto actualizado')
       } else {
         await crearProducto(datosProducto)
         toast.exito('Producto agregado al kardex')
-      }
-      if (cambiosPrecio.length) {
-        try {
-          await guardarPrecios(cambiosPrecio)
-        } catch (e) {
-          toast.error(e.response?.data?.mensaje || 'El producto se guardó, pero no los precios por sucursal')
-        }
       }
       setModal(false)
       setForm({ ...FORM })
@@ -197,7 +165,6 @@ export default function Kardex() {
                     <th>Descripción</th>
                     <th>Especie</th>
                     <th className="text-right">Peso x caja kg</th>
-                    <th className="text-right">Precio general kg</th>
                     <th aria-hidden="true" />
                   </tr>
                 </thead>
@@ -208,12 +175,6 @@ export default function Kardex() {
                       <td>{nombreProducto(item)}</td>
                       <td>{item.especie}</td>
                       <td className="text-right">{item.pesoCaja ?? 'Peso variado'}</td>
-                      <td className="text-right">
-                        {item.precioKilo != null ? money(item.precioKilo) : <span className="text-gray-400">Sin precio</span>}
-                        {item.preciosSucursal?.length > 0 && (
-                          <span className="block text-xs text-gray-500">+{item.preciosSucursal.length} por sucursal</span>
-                        )}
-                      </td>
                       <td className="text-right">
                         {puede('productos', 'editar') && (
                           <button className="gm-pill" onClick={() => abrirEdicion(item)}>
@@ -230,7 +191,7 @@ export default function Kardex() {
                   ))}
                   {filtrados.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="!py-12 text-center text-gray-400">
+                      <td colSpan={5} className="!py-12 text-center text-gray-400">
                         {busqueda ? 'Sin resultados para esa búsqueda' : (errorCarga ? 'No se pudo cargar la información. Recarga la página para intentar de nuevo.' : 'Sin productos en el kardex')}
                       </td>
                     </tr>
@@ -299,51 +260,6 @@ export default function Kardex() {
               ))}
             </select>
           </label>
-          <label className="block sm:col-span-2">
-            <span className="text-sm font-semibold text-teal">Precio general por kilo (opcional)</span>
-            <input type="number" min="0" step="0.01" className="gm-input mt-1" value={form.precioKilo} onChange={(e) => setForm({ ...form, precioKilo: e.target.value })} />
-            <span className="mt-1 block text-xs text-gray-500">
-              {esAdmin && locaciones.length
-                ? 'Se usa en las sucursales que no tengan su propio precio abajo. Vacío = sin precio (no se puede vender).'
-                : 'Vacío = todavía sin precio (no se puede vender).'}
-            </span>
-          </label>
-          {esAdmin && locaciones.length > 0 && (
-            <div className="sm:col-span-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-teal">Precio por sucursal</span>
-                <button
-                  type="button"
-                  className="gm-pill text-xs"
-                  disabled={!(Number(form.precioKilo) > 0)}
-                  onClick={() =>
-                    setForm((prev) => ({ ...prev, precios: Object.fromEntries(locaciones.map((l) => [l.id, prev.precioKilo])) }))
-                  }
-                >
-                  Poner el general en todas
-                </button>
-              </div>
-              <div className="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
-                {locaciones.map((l) => (
-                  <label key={l.id} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="min-w-0 flex-1 break-words">
-                      {l.nombre}
-                    </span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      aria-label={`Precio en ${l.nombre}`}
-                      placeholder={Number(form.precioKilo) > 0 ? `${form.precioKilo} (general)` : 'Sin precio'}
-                      className="gm-input !w-36 shrink-0 text-right"
-                      value={form.precios[l.id] ?? ''}
-                      onChange={(e) => setForm((prev) => ({ ...prev, precios: { ...prev.precios, [l.id]: e.target.value } }))}
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
           <div className="sm:col-span-2">
             <span className="text-sm font-semibold text-teal">Presentaciones</span>
             {cat.presentaciones.length > 12 && (
